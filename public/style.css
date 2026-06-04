@@ -96,3 +96,123 @@ body {
 .warnings-head { font-weight: 600; font-size: 14px; margin-bottom: 6px; color: #b45309; }
 .warnings ul { margin: 0; padding-left: 18px; }
 .warnings li { font-size: 13px; line-height: 1.6; }
+
+/* ───────── 모드 토글 ───────── */
+.mode-toggle {
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+}
+.mode-btn {
+  padding: 4px 14px;
+  border: 1px solid #4a5568;
+  background: transparent;
+  color: #cbd2d9;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 13px;
+}
+.mode-btn:hover { background: #2d3748; }
+.mode-btn.active {
+  background: #3e64ff;
+  color: #fff;
+  border-color: #3e64ff;
+}
+
+/* mode-pane 은 body flex 컬럼 안에서 남은 영역을 채워야 함 (단건의 panels 가 flex:1 인 것과 동일) */
+.mode-pane {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.mode-pane[hidden] { display: none; }
+
+/* ───────── 폴더 모드 ───────── */
+.batch-toolbar { gap: 12px; }
+
+.folder-picker {
+  display: inline-block;
+  padding: 6px 16px;
+  background: #3e64ff;
+  color: #fff;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 14px;
+  border: none;
+}
+.folder-picker:hover { background: #2f4fd6; }
+
+#batchConvertBtn { background: #2bb673; }
+#batchConvertBtn:not(:disabled):hover { background: #239a61; }
+#batchDownloadBtn { background: #6b7280; }
+#batchDownloadBtn:not(:disabled):hover { background: #4b5563; }
+
+.batch-summary {
+  display: flex;
+  gap: 12px;
+  padding: 12px 20px;
+  background: #fff;
+  border-bottom: 1px solid #e4e7eb;
+}
+.summary-card {
+  flex: 1;
+  padding: 10px 12px;
+  background: #f4f6f8;
+  border-radius: 6px;
+  text-align: center;
+}
+.sum-label { font-size: 12px; color: #616e7c; }
+.sum-value { font-size: 22px; font-weight: 700; color: #1f2933; margin-top: 2px; }
+.summary-card.total  { border-top: 3px solid #3e64ff; }
+.summary-card.easy   { border-top: 3px solid #2bb673; }
+.summary-card.medium { border-top: 3px solid #f0a020; }
+.summary-card.hard   { border-top: 3px solid #e0294a; }
+.summary-card.failed { border-top: 3px solid #6b7280; }
+
+.batch-filter {
+  padding: 8px 20px;
+  background: #fff;
+  border-bottom: 1px solid #e4e7eb;
+  font-size: 13px;
+}
+.batch-filter select { padding: 4px 8px; margin-left: 6px; }
+
+.batch-results {
+  flex: 1;
+  overflow: auto;
+  padding: 0 20px 20px;
+  background: #fff;
+  min-height: 0;
+}
+.batch-results table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.batch-results th,
+.batch-results td {
+  text-align: left;
+  padding: 8px 10px;
+  border-bottom: 1px solid #e4e7eb;
+}
+.batch-results th {
+  background: #f4f6f8;
+  font-weight: 600;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.cell-filename {
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 12px;
+  word-break: break-all;
+}
+.status-ok      { color: #2bb673; font-weight: 600; }
+.status-review  { color: #b45309; font-weight: 600; }
+.status-failed  { color: #e0294a; font-weight: 600; }
+.row-failed     { background: #fef2f2; }
+.row-review     { background: #fffbeb; }
+.empty-row td   { text-align: center; color: #9aa5b1; padding: 32px; }
+.warn-cell      { cursor: help; }
+.warn-cell.has-warn { color: #b45309; font-weight: 600; }

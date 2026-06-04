@@ -223,4 +223,169 @@ router.post('/convert-batch', async (req, res) => {
   }
 });
 
+// ─────────────────────────────────────────────────────────────
+// 업로드 방식 (브라우저 webkitdirectory) — POST /api/convert-batch-upload
+// 기존 folderPath 방식과 달리 디스크에 쓰지 않고 변환 결과를 응답에 포함,
+// 프런트가 JSZip 으로 묶어 다운로드한다.
+// ─────────────────────────────────────────────────────────────
+
+const MAX_FILES = 200; // 한 번에 처리할 파일 상한 (rate limit 고려)
+const MAX_FILE_BYTES = 1024 * 1024; // 파일 1개 1MB
+const MAX_TOTAL_BYTES = 20 * 1024 * 1024; // 합계 20MB
+
+// 업로드 파일명/상대경로 안전성 (§11-4).
+// - 절대 경로 (/, C:) 차단
+// - '..' 세그먼트 차단
+// - 백슬래시는 슬래시로 통일해서 검사
+function isSafeRelativePath(p) {
+  if (typeof p !== 'string') return false;
+  const norm = p.replace(/\\/g, '/').trim();
+  if (norm === '' || norm === '.') return false;
+  if (norm.startsWith('/')) return false;
+  if (/^[a-zA-Z]:/.test(norm)) return false; // Windows 드라이브
+  for (const seg of norm.split('/')) {
+    if (seg === '..') return false;
+  }
+  return true;
+}
+
+// 업로드 1건 처리: 확장자 분기 → convertSource() 재사용 → 결과 반환.
+async function processUploadedFile({ filename, content }) {
+  const display = filename.replace(/\\/g, '/');
+  const type = typeForFile(display);
+  if (!type) {
+    return {
+      filename: display,
+      status: 'failed',
+      error: '지원하지 않는 확장자 (.sql / .xml 만 처리)',
+    };
+  }
+
+  let result;
+  try {
+    result = await convertSource({ source: content, type });
+  } catch (e) {
+    return { filename: display, status: 'failed', error: `변환 실패: ${e.message}` };
+  }
+
+  if (!result.converted) {
+    // 파싱 폴백 등으로 변환 결과 없음 — 실패로 표시 (converted 비포함)
+    return {
+      filename: display,
+      status: 'failed',
+      difficulty: result.difficulty,
+      warnings: result.warnings,
+      error: (result.warnings && result.warnings[0]) || '변환 결과 없음',
+    };
+  }
+
+  // Hard 는 결과가 달라질 수 있어 검토 권장 → review, 그 외 ok
+  const status = result.difficulty === 'Hard' ? 'review' : 'ok';
+  return {
+    filename: display,
+    status,
+    difficulty: result.difficulty,
+    warnings: result.warnings || [],
+    converted: result.converted,
+  };
+}
+
+function buildSummaryUpload(files) {
+  const summary = { total: files.length, easy: 0, medium: 0, hard: 0, failed: 0 };
+  for (const f of files) {
+    if (f.status === 'failed') summary.failed++;
+    else if (f.difficulty === 'Easy') summary.easy++;
+    else if (f.difficulty === 'Medium') summary.medium++;
+    else if (f.difficulty === 'Hard') summary.hard++;
+  }
+  return summary;
+}
+
+function buildReportUpload({ summary, files }) {
+  const lines = [];
+  lines.push('# SQLShift 변환 검토 리포트', '');
+  lines.push(`- 모드: 폴더 업로드 (브라우저)`);
+  lines.push(`- 생성 시각: ${new Date().toISOString()}`);
+  lines.push(
+    `- 총 ${summary.total}개 — Easy ${summary.easy} / Medium ${summary.medium} / ` +
+      `Hard ${summary.hard} / 실패 ${summary.failed}`
+  );
+  lines.push('', '## 파일별 결과', '');
+  lines.push('| 파일 | 상태 | 난이도 | 경고 수 |');
+  lines.push('|------|------|--------|---------|');
+  for (const f of files) {
+    const warnCount = Array.isArray(f.warnings) ? f.warnings.length : 0;
+    lines.push(`| ${f.filename} | ${f.status} | ${f.difficulty || '-'} | ${warnCount} |`);
+  }
+
+  const detailed = files.filter(
+    (f) => (Array.isArray(f.warnings) && f.warnings.length) || f.error
+  );
+  if (detailed.length) {
+    lines.push('', '## 경고 · 실패 상세', '');
+    for (const f of detailed) {
+      lines.push(`### ${f.filename} (${f.status}${f.difficulty ? `, ${f.difficulty}` : ''})`);
+      if (f.error) lines.push(`- ❌ ${f.error}`);
+      for (const w of f.warnings || []) lines.push(`- ⚠️ ${w}`);
+      lines.push('');
+    }
+  }
+  return lines.join('\n') + '\n';
+}
+
+router.post('/convert-batch-upload', async (req, res) => {
+  const { files } = req.body || {};
+
+  if (!Array.isArray(files)) {
+    return res.status(400).json({ error: 'files(배열)는 필수입니다.' });
+  }
+  if (files.length === 0) {
+    return res.status(400).json({ error: '업로드된 파일이 없습니다.' });
+  }
+  if (files.length > MAX_FILES) {
+    return res
+      .status(400)
+      .json({ error: `파일 수 상한(${MAX_FILES}개)을 초과했습니다: ${files.length}개` });
+  }
+
+  // 검증 1패스 — 변환 시작 전에 모두 통과해야 진행 (전부 실패 후 일부만 OK 처리 회피)
+  let totalBytes = 0;
+  for (const f of files) {
+    if (!f || typeof f.filename !== 'string' || typeof f.content !== 'string') {
+      return res
+        .status(400)
+        .json({ error: '각 항목은 { filename: string, content: string } 형식이어야 합니다.' });
+    }
+    if (!isSafeRelativePath(f.filename)) {
+      return res.status(400).json({ error: `안전하지 않은 파일 경로: ${f.filename}` });
+    }
+    if (!typeForFile(f.filename)) {
+      return res
+        .status(400)
+        .json({ error: `지원하지 않는 확장자: ${f.filename} (.sql / .xml 만)` });
+    }
+    const bytes = Buffer.byteLength(f.content, 'utf8');
+    if (bytes > MAX_FILE_BYTES) {
+      return res.status(400).json({
+        error: `파일 크기 상한(${Math.round(MAX_FILE_BYTES / 1024)}KB) 초과: ${f.filename}`,
+      });
+    }
+    totalBytes += bytes;
+    if (totalBytes > MAX_TOTAL_BYTES) {
+      return res.status(400).json({
+        error: `총 업로드 용량 상한(${Math.round(MAX_TOTAL_BYTES / 1024 / 1024)}MB)을 초과했습니다.`,
+      });
+    }
+  }
+
+  try {
+    const processed = await runPool(files, CONCURRENCY, (f) => processUploadedFile(f));
+    const summary = buildSummaryUpload(processed);
+    const report = buildReportUpload({ summary, files: processed });
+    return res.json({ summary, files: processed, report });
+  } catch (e) {
+    return res.status(500).json({ error: `일괄 변환 실패: ${e.message}` });
+  }
+});
+
 module.exports = router;

@@ -8,10 +8,19 @@ const convertBatchRoute = require('./routes/convertBatch');
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-app.use(express.json({ limit: '5mb' }));
+// 단건 변환은 작지만, /api/convert-batch-upload 가 폴더 통째(JSON)로 올라오므로 넉넉히 잡음.
+// (로컬 단독 사용 + §11-4 파일/경로 안전성은 라우트 안에서 별도 검사)
+app.use(express.json({ limit: '50mb' }));
 
 // 정적 UI (public/) — 다음 Step에서 채워짐
 app.use(express.static(path.join(__dirname, '..', 'public')));
+
+// 벤더 자산 (npm 패키지의 dist) — 사내·폐쇄망에서도 동작하도록 CDN 대신 로컬 서빙.
+// 현재는 JSZip 만. 새 패키지 추가하면 같은 방식으로 노출.
+app.use(
+  '/vendor/jszip',
+  express.static(path.join(__dirname, '..', 'node_modules', 'jszip', 'dist'))
+);
 
 // 헬스체크
 app.get('/api/health', (req, res) => {

@@ -13,39 +13,110 @@
   <header class="topbar">
     <h1>SQLShift</h1>
     <span class="subtitle">Oracle → Aurora MySQL 변환기</span>
+    <div class="mode-toggle" role="tablist" aria-label="변환 모드">
+      <button id="modeSingle" class="mode-btn active" role="tab" aria-selected="true">단건</button>
+      <button id="modeBatch"  class="mode-btn"        role="tab" aria-selected="false">폴더 일괄</button>
+    </div>
   </header>
 
-  <section class="toolbar">
-    <label for="type">입력 유형:</label>
-    <select id="type">
-      <option value="sql">SQL</option>
-      <option value="mybatis">MyBatis (XML)</option>
-    </select>
-    <button id="convertBtn" disabled>변환</button>
-    <button id="copyBtn" disabled>복사</button>
-    <span id="status" class="status">에디터 로딩 중...</span>
-  </section>
+  <!-- ───────── 단건 모드 (기존 UI 그대로) ───────── -->
+  <div id="singleMode" class="mode-pane">
+    <section class="toolbar">
+      <label for="type">입력 유형:</label>
+      <select id="type">
+        <option value="sql">SQL</option>
+        <option value="mybatis">MyBatis (XML)</option>
+      </select>
+      <button id="convertBtn" disabled>변환</button>
+      <button id="copyBtn" disabled>복사</button>
+      <span id="status" class="status">에디터 로딩 중...</span>
+    </section>
 
-  <main class="panels">
-    <div class="panel">
-      <div class="panel-head">Oracle</div>
-      <div id="source" class="editor"></div>
-    </div>
-    <div class="panel">
-      <div class="panel-head">
-        Aurora MySQL
-        <span id="difficulty" class="badge" hidden></span>
+    <main class="panels">
+      <div class="panel">
+        <div class="panel-head">Oracle</div>
+        <div id="source" class="editor"></div>
       </div>
-      <div id="result" class="editor"></div>
-    </div>
-  </main>
+      <div class="panel">
+        <div class="panel-head">
+          Aurora MySQL
+          <span id="difficulty" class="badge" hidden></span>
+        </div>
+        <div id="result" class="editor"></div>
+      </div>
+    </main>
 
-  <section id="warningsBox" class="warnings" hidden>
-    <div class="warnings-head">⚠ 경고 / 검토 필요</div>
-    <ul id="warnings"></ul>
-  </section>
+    <section id="warningsBox" class="warnings" hidden>
+      <div class="warnings-head">⚠ 경고 / 검토 필요</div>
+      <ul id="warnings"></ul>
+    </section>
+  </div>
 
-  <!-- Monaco Editor (유일하게 허용된 외부 CDN, §11-6) -->
+  <!-- ───────── 폴더 일괄 모드 ───────── -->
+  <div id="batchMode" class="mode-pane" hidden>
+    <section class="toolbar batch-toolbar">
+      <label class="folder-picker">
+        폴더 선택
+        <!-- webkitdirectory: 폴더 통째로 선택 (Chromium 계열·최신 Safari·Firefox 지원) -->
+        <input type="file" id="folderInput" webkitdirectory directory multiple hidden />
+      </label>
+      <span id="batchFileCount" class="status">폴더를 선택하세요 (.sql / .xml 만 처리)</span>
+      <button id="batchConvertBtn" disabled>일괄 변환</button>
+      <button id="batchDownloadBtn" disabled>ZIP 다운로드</button>
+      <span id="batchStatus" class="status"></span>
+    </section>
+
+    <section id="batchSummary" class="batch-summary" hidden>
+      <div class="summary-card total">  <div class="sum-label">총</div>     <div id="sumTotal"  class="sum-value">0</div></div>
+      <div class="summary-card easy">   <div class="sum-label">Easy</div>   <div id="sumEasy"   class="sum-value">0</div></div>
+      <div class="summary-card medium"> <div class="sum-label">Medium</div> <div id="sumMedium" class="sum-value">0</div></div>
+      <div class="summary-card hard">   <div class="sum-label">Hard</div>   <div id="sumHard"   class="sum-value">0</div></div>
+      <div class="summary-card failed"> <div class="sum-label">실패</div>   <div id="sumFailed" class="sum-value">0</div></div>
+    </section>
+
+    <section id="batchFilter" class="batch-filter" hidden>
+      <label for="batchFilterSelect">상태 필터:</label>
+      <select id="batchFilterSelect">
+        <option value="all">전체</option>
+        <option value="ok">ok</option>
+        <option value="review">review (Hard)</option>
+        <option value="failed">failed</option>
+      </select>
+      <label for="batchSortSelect" style="margin-left:12px;">정렬:</label>
+      <select id="batchSortSelect">
+        <option value="name">파일명</option>
+        <option value="difficulty">난이도</option>
+        <option value="status">상태</option>
+        <option value="warnings">경고 수</option>
+      </select>
+    </section>
+
+    <section class="batch-results">
+      <table>
+        <thead>
+          <tr>
+            <th>파일</th>
+            <th>난이도</th>
+            <th>상태</th>
+            <th>경고</th>
+          </tr>
+        </thead>
+        <tbody id="batchResultsBody">
+          <tr class="empty-row"><td colspan="4">아직 변환 결과가 없습니다.</td></tr>
+        </tbody>
+      </table>
+    </section>
+  </div>
+
+  <!-- JSZip 을 Monaco loader.js 보다 "먼저" 로드해야 함.
+       Monaco loader.js 가 window.define/require (AMD) 를 깔면 JSZip 의 UMD bootstrap 이
+       define.amd 분기로 가 익명 define([],factory) 로 등록되어 window.JSZip 에 안 붙고,
+       동시에 그 익명 define 이 Monaco 가 fetch 중이던 모듈에 바인딩되어
+       "Duplicate definition of module 'vs/editor/editor.main'" 경고까지 유발한다.
+       JSZip 을 먼저 평가시키면 define 이 아직 없어 root.JSZip = factory() 가지로 떨어진다.
+       (npm 패키지 로컬 서빙 — §11-6: 외부 CDN 은 Monaco 만) -->
+  <script src="/vendor/jszip/jszip.min.js"></script>
+  <!-- Monaco Editor (AMD 로더 — JSZip 이후) -->
   <script src="https://cdn.jsdelivr.net/npm/monaco-editor@0.45.0/min/vs/loader.js"></script>
   <script src="app.js"></script>
 </body>

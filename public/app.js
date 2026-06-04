@@ -286,3 +286,297 @@ copyBtn.addEventListener('click', async () => {
     setStatus('복사 실패 (브라우저 권한 확인)');
   }
 });
+
+// ═══════════════════════════════════════════════════════════════
+// 폴더 일괄 모드 (Step 7 UI) — 기존 단건 모드 코드/색칠과 완전 분리.
+// 진입점: 헤더의 [단건] / [폴더 일괄] 토글.
+// ═══════════════════════════════════════════════════════════════
+
+const modeSingleBtn = $('modeSingle');
+const modeBatchBtn = $('modeBatch');
+const singlePane = $('singleMode');
+const batchPane = $('batchMode');
+
+const folderInput = $('folderInput');
+const batchFileCount = $('batchFileCount');
+const batchConvertBtn = $('batchConvertBtn');
+const batchDownloadBtn = $('batchDownloadBtn');
+const batchStatusEl = $('batchStatus');
+const batchSummaryEl = $('batchSummary');
+const batchFilterEl = $('batchFilter');
+const batchFilterSelect = $('batchFilterSelect');
+const batchSortSelect = $('batchSortSelect');
+const batchResultsBody = $('batchResultsBody');
+
+let selectedFiles = []; // 변환 대상으로 필터된 File 객체 배열
+let batchResults = null; // 서버 응답 { summary, files, report }
+
+function setBatchStatus(msg) {
+  batchStatusEl.textContent = msg || '';
+}
+
+function isTargetFile(name) {
+  return /\.(sql|xml)$/i.test(name);
+}
+
+// 모드 토글. 단건으로 복귀 시 Monaco 가 hidden → visible 로 가면서
+// layout 이 어긋날 수 있어 강제 재계산.
+function setMode(mode) {
+  if (mode === 'single') {
+    modeSingleBtn.classList.add('active');
+    modeSingleBtn.setAttribute('aria-selected', 'true');
+    modeBatchBtn.classList.remove('active');
+    modeBatchBtn.setAttribute('aria-selected', 'false');
+    singlePane.hidden = false;
+    batchPane.hidden = true;
+    // 다음 프레임에서 layout (display:none 해제 직후엔 사이즈가 0 이라 에디터가 안 보이는 케이스 회피)
+    requestAnimationFrame(() => {
+      if (sourceEditor) sourceEditor.layout();
+      if (resultEditor) resultEditor.layout();
+    });
+  } else {
+    modeBatchBtn.classList.add('active');
+    modeBatchBtn.setAttribute('aria-selected', 'true');
+    modeSingleBtn.classList.remove('active');
+    modeSingleBtn.setAttribute('aria-selected', 'false');
+    singlePane.hidden = true;
+    batchPane.hidden = false;
+  }
+}
+modeSingleBtn.addEventListener('click', () => setMode('single'));
+modeBatchBtn.addEventListener('click', () => setMode('batch'));
+
+// 폴더 선택 → .sql/.xml 만 필터해서 카운트 표시. 본문은 변환 시점에 읽음.
+folderInput.addEventListener('change', () => {
+  const all = Array.from(folderInput.files || []);
+  const targets = all.filter((f) => isTargetFile(f.webkitRelativePath || f.name));
+  selectedFiles = targets;
+  batchResults = null;
+  batchDownloadBtn.disabled = true;
+  batchSummaryEl.hidden = true;
+  batchFilterEl.hidden = true;
+  renderBatchResults();
+
+  if (targets.length === 0) {
+    batchFileCount.textContent =
+      all.length === 0
+        ? '폴더를 선택하세요 (.sql / .xml 만 처리)'
+        : `폴더에 .sql/.xml 파일이 없습니다 (전체 ${all.length}개 중 0개 매칭)`;
+    batchConvertBtn.disabled = true;
+    return;
+  }
+  batchFileCount.textContent = `전체 ${all.length}개 중 변환 대상 ${targets.length}개 (.sql / .xml)`;
+  batchConvertBtn.disabled = false;
+  setBatchStatus('');
+});
+
+function readFileAsText(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error || new Error('파일 읽기 실패'));
+    reader.readAsText(file);
+  });
+}
+
+async function runBatch() {
+  if (selectedFiles.length === 0) return;
+  batchConvertBtn.disabled = true;
+  batchDownloadBtn.disabled = true;
+  batchResults = null;
+  batchSummaryEl.hidden = true;
+  batchFilterEl.hidden = true;
+  renderBatchResults();
+
+  // 1) 클라이언트에서 파일 본문 읽기 (진행 표시)
+  setBatchStatus(`파일 읽는 중... 0/${selectedFiles.length}`);
+  const payloadFiles = [];
+  for (let i = 0; i < selectedFiles.length; i++) {
+    const f = selectedFiles[i];
+    const filename = f.webkitRelativePath || f.name;
+    try {
+      const content = await readFileAsText(f);
+      payloadFiles.push({ filename, content });
+    } catch (e) {
+      // 본문 읽기 실패는 빈 문자열로 보내 서버가 실패 처리하게 함 (결과 표에는 남음)
+      payloadFiles.push({ filename, content: '' });
+    }
+    setBatchStatus(`파일 읽는 중... ${i + 1}/${selectedFiles.length}`);
+  }
+
+  // 2) 서버 호출 (서버는 concurrency 3 으로 직렬화)
+  setBatchStatus(`서버 변환 중... (${payloadFiles.length}개, 잠시 걸립니다)`);
+  try {
+    const resp = await fetch('/api/convert-batch-upload', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ files: payloadFiles }),
+    });
+    const data = await resp.json();
+    if (!resp.ok) {
+      setBatchStatus(`오류: ${data.error || resp.status}`);
+      batchConvertBtn.disabled = false;
+      return;
+    }
+    batchResults = data;
+    renderBatchResults();
+    setBatchStatus(
+      `완료 — 총 ${data.summary.total} · Easy ${data.summary.easy} · ` +
+        `Medium ${data.summary.medium} · Hard ${data.summary.hard} · 실패 ${data.summary.failed}`
+    );
+    batchConvertBtn.disabled = false;
+    batchDownloadBtn.disabled = false;
+  } catch (e) {
+    setBatchStatus(`요청 실패: ${e.message}`);
+    batchConvertBtn.disabled = false;
+  }
+}
+
+batchConvertBtn.addEventListener('click', runBatch);
+batchFilterSelect.addEventListener('change', renderBatchResults);
+batchSortSelect.addEventListener('change', renderBatchResults);
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  })[c]);
+}
+
+const DIFF_ORDER = { Easy: 1, Medium: 2, Hard: 3, Unknown: 4 };
+const STATUS_ORDER = { ok: 1, review: 2, failed: 3 };
+
+function sortFiles(files, key) {
+  const arr = files.slice();
+  arr.sort((a, b) => {
+    if (key === 'name') return a.filename.localeCompare(b.filename);
+    if (key === 'difficulty') {
+      return (DIFF_ORDER[a.difficulty] || 99) - (DIFF_ORDER[b.difficulty] || 99);
+    }
+    if (key === 'status') {
+      return (STATUS_ORDER[a.status] || 99) - (STATUS_ORDER[b.status] || 99);
+    }
+    if (key === 'warnings') {
+      const aw = (a.warnings && a.warnings.length) || 0;
+      const bw = (b.warnings && b.warnings.length) || 0;
+      return bw - aw;
+    }
+    return 0;
+  });
+  return arr;
+}
+
+function renderBatchResults() {
+  // 결과 없으면 빈 상태 안내
+  if (!batchResults) {
+    batchResultsBody.innerHTML =
+      '<tr class="empty-row"><td colspan="4">아직 변환 결과가 없습니다.</td></tr>';
+    return;
+  }
+  const { summary, files } = batchResults;
+  batchSummaryEl.hidden = false;
+  batchFilterEl.hidden = false;
+  $('sumTotal').textContent = summary.total;
+  $('sumEasy').textContent = summary.easy;
+  $('sumMedium').textContent = summary.medium;
+  $('sumHard').textContent = summary.hard;
+  $('sumFailed').textContent = summary.failed;
+
+  const filter = batchFilterSelect.value;
+  const sortKey = batchSortSelect.value;
+  const filtered = filter === 'all' ? files : files.filter((f) => f.status === filter);
+  const sorted = sortFiles(filtered, sortKey);
+
+  if (sorted.length === 0) {
+    batchResultsBody.innerHTML =
+      '<tr class="empty-row"><td colspan="4">조건에 맞는 파일이 없습니다.</td></tr>';
+    return;
+  }
+
+  const rows = sorted.map((f) => {
+    const warnings = Array.isArray(f.warnings) ? f.warnings : [];
+    const warnCount = warnings.length;
+    const diff = f.difficulty || '-';
+    const diffCell = diff === '-' ? '-' : `<span class="badge ${diff}">${diff}</span>`;
+    const warnText = warnCount
+      ? warnings.join('\n')
+      : f.error
+        ? `❌ ${f.error}`
+        : '';
+    const warnCellClass = warnCount || f.error ? 'warn-cell has-warn' : 'warn-cell';
+    const warnDisplay = f.error ? `${warnCount} (err)` : `${warnCount}`;
+    return (
+      `<tr class="row-${f.status}">` +
+      `<td class="cell-filename">${escapeHtml(f.filename)}</td>` +
+      `<td>${diffCell}</td>` +
+      `<td class="status-${f.status}">${f.status}</td>` +
+      `<td class="${warnCellClass}" title="${escapeHtml(warnText)}">${warnDisplay}</td>` +
+      `</tr>`
+    );
+  });
+  batchResultsBody.innerHTML = rows.join('');
+}
+
+// 업로드된 파일들의 공통 최상위 폴더 — _review_report.md 를 같은 폴더에 두기 위함.
+// 모든 경로가 'X/...' 로 시작하면 'X' 반환, 아니면 null.
+function commonTopFolder(paths) {
+  if (paths.length === 0) return null;
+  let prefix = null;
+  for (const p of paths) {
+    const idx = p.indexOf('/');
+    if (idx === -1) return null; // 루트 직속 파일이 있으면 공통 폴더 없음
+    const top = p.slice(0, idx);
+    if (prefix === null) prefix = top;
+    else if (prefix !== top) return null;
+  }
+  return prefix;
+}
+
+batchDownloadBtn.addEventListener('click', async () => {
+  if (!batchResults) return;
+  if (typeof JSZip === 'undefined') {
+    setBatchStatus('JSZip 로드 실패 (CDN 연결 확인)');
+    return;
+  }
+  setBatchStatus('ZIP 패키징 중...');
+  batchDownloadBtn.disabled = true;
+  try {
+    const zip = new JSZip();
+    const successPaths = batchResults.files
+      .filter((f) => typeof f.converted === 'string' && f.converted.length > 0)
+      .map((f) => f.filename);
+    const prefix = commonTopFolder(batchResults.files.map((f) => f.filename));
+
+    // 변환된 파일 (실패 제외) — 원본 상대 경로 그대로 보존
+    for (const f of batchResults.files) {
+      if (f.status === 'failed') continue;
+      if (typeof f.converted !== 'string' || f.converted.length === 0) continue;
+      zip.file(f.filename, f.converted);
+    }
+
+    // 검토 리포트 — 공통 폴더가 있으면 그 안에, 없으면 루트
+    const reportPath = prefix ? `${prefix}/_review_report.md` : '_review_report.md';
+    zip.file(reportPath, batchResults.report || '');
+
+    const blob = await zip.generateAsync({ type: 'blob' });
+    const url = URL.createObjectURL(blob);
+    const zipName = (prefix || 'sqlshift') + '-converted.zip';
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = zipName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+
+    const skipped = batchResults.files.length - successPaths.length;
+    setBatchStatus(
+      `다운로드: ${zipName} (변환 파일 ${successPaths.length}개` +
+        (skipped > 0 ? `, 실패 ${skipped}개 제외` : '') +
+        ` + 리포트)`
+    );
+  } catch (e) {
+    setBatchStatus(`ZIP 생성 실패: ${e.message}`);
+  } finally {
+    batchDownloadBtn.disabled = false;
+  }
+});
