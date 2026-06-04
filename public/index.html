@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SQLShift</title>
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="style.css" />
+  <!-- 동적 하이라이트 색상 CSS가 주입될 위치 -->
+  <style id="hl-styles"></style>
+</head>
+<body>
+  <header class="topbar">
+    <h1>SQLShift</h1>
+    <span class="subtitle">Oracle → Aurora MySQL 변환기</span>
+  </header>
+
+  <section class="toolbar">
+    <label for="type">입력 유형:</label>
+    <select id="type">
+      <option value="sql">SQL</option>
+      <option value="mybatis">MyBatis (XML)</option>
+    </select>
+    <button id="convertBtn" disabled>변환</button>
+    <button id="copyBtn" disabled>복사</button>
+    <span id="status" class="status">에디터 로딩 중...</span>
+  </section>
+
+  <main class="panels">
+    <div class="panel">
+      <div class="panel-head">Oracle</div>
+      <div id="source" class="editor"></div>
+    </div>
+    <div class="panel">
+      <div class="panel-head">
+        Aurora MySQL
+        <span id="difficulty" class="badge" hidden></span>
+      </div>
+      <div id="result" class="editor"></div>
+    </div>
+  </main>
+
+  <section id="warningsBox" class="warnings" hidden>
+    <div class="warnings-head">⚠ 경고 / 검토 필요</div>
+    <ul id="warnings"></ul>
+  </section>
+
+  <!-- Monaco Editor (유일하게 허용된 외부 CDN, §11-6) -->
+  <script src="https://cdn.jsdelivr.net/npm/monaco-editor@0.45.0/min/vs/loader.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,28 @@
+{
+  "name": "sqlshift",
+  "version": "0.1.0",
+  "description": "Oracle SQL/MyBatis 매퍼를 Aurora MySQL 호환 문법으로 변환하고 변경 구문을 하이라이트하는 로컬 웹앱",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "test:provider": "node scripts/test-provider.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "oracle",
+    "mysql",
+    "aurora",
+    "sql-conversion",
+    "mybatis"
+  ],
+  "author": "Team SQLShift",
+  "license": "MIT",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.32.1",
+    "dotenv": "^16.4.5",
+    "express": "^4.21.2"
+  }
+}

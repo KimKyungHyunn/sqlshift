@@ -1,0 +1,226 @@
+const express = require('express');
+const fsp = require('fs/promises');
+const path = require('path');
+const { convertSource } = require('./convert');
+
+const router = express.Router();
+
+const CONCURRENCY = 3; // §11-3 — Claude 호출 폭주/rate limit 방지 (고정)
+const REPORT_NAME = '_review_report.md';
+
+// 확장자 → 변환 type. 대상이 아니면 null.
+function typeForFile(name) {
+  const ext = path.extname(name).toLowerCase();
+  if (ext === '.xml') return 'mybatis';
+  if (ext === '.sql') return 'sql';
+  return null;
+}
+
+// child 가 parent 내부(또는 동일)인지 — §11-4 경로 트래버설 방지.
+function isInside(parent, child) {
+  const rel = path.relative(parent, child);
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+
+// 표시/응답용으로 OS 구분자를 '/' 로 통일.
+function toPosix(p) {
+  return p.split(path.sep).join('/');
+}
+
+// root 이하 재귀 탐색 → .sql/.xml 상대경로 목록.
+async function listTargets(root) {
+  const out = [];
+  async function walk(dir) {
+    const entries = await fsp.readdir(dir, { withFileTypes: true });
+    for (const e of entries) {
+      const full = path.join(dir, e.name);
+      if (e.isDirectory()) {
+        await walk(full);
+      } else if (typeForFile(e.name)) {
+        out.push(path.relative(root, full));
+      }
+    }
+  }
+  await walk(root);
+  return out;
+}
+
+// 동시 실행 제한 풀 (limit 개씩). worker(item, index) → 결과.
+async function runPool(items, limit, worker) {
+  const results = new Array(items.length);
+  let next = 0;
+  async function runner() {
+    while (true) {
+      const i = next++;
+      if (i >= items.length) return;
+      results[i] = await worker(items[i], i);
+    }
+  }
+  const runners = [];
+  for (let k = 0; k < Math.min(limit, items.length); k++) runners.push(runner());
+  await Promise.all(runners);
+  return results;
+}
+
+// 파일 1건: 읽기 → 변환 → outputPath 에 동일 구조로 저장.
+async function processFile(rel, folderRoot, outputRoot) {
+  const display = toPosix(rel);
+  const type = typeForFile(rel);
+  const srcFull = path.join(folderRoot, rel);
+  const outFull = path.join(outputRoot, rel);
+
+  // 저장 경로가 outputRoot 를 벗어나면 차단 (§11-4)
+  if (!isInside(outputRoot, outFull)) {
+    return { file: display, status: 'failed', error: '출력 경로가 outputPath 를 벗어남' };
+  }
+
+  let source;
+  try {
+    source = await fsp.readFile(srcFull, 'utf8');
+  } catch (e) {
+    return { file: display, status: 'failed', error: `읽기 실패: ${e.message}` };
+  }
+
+  let result;
+  try {
+    result = await convertSource({ source, type });
+  } catch (e) {
+    return { file: display, status: 'failed', error: `변환 실패: ${e.message}` };
+  }
+
+  // 변환 결과가 비면(파싱 실패 폴백 포함) 실패 처리 — 파일은 쓰지 않음
+  if (!result.converted) {
+    return {
+      file: display,
+      status: 'failed',
+      difficulty: result.difficulty,
+      warnings: result.warnings,
+      error: (result.warnings && result.warnings[0]) || '변환 결과 없음',
+    };
+  }
+
+  try {
+    await fsp.mkdir(path.dirname(outFull), { recursive: true });
+    await fsp.writeFile(outFull, result.converted, 'utf8');
+  } catch (e) {
+    return {
+      file: display,
+      status: 'failed',
+      difficulty: result.difficulty,
+      warnings: result.warnings,
+      error: `저장 실패: ${e.message}`,
+    };
+  }
+
+  // Hard 는 결과가 달라질 수 있어 검토 권장 → review, 그 외 ok
+  const status = result.difficulty === 'Hard' ? 'review' : 'ok';
+  return { file: display, status, difficulty: result.difficulty, warnings: result.warnings || [] };
+}
+
+function buildSummary(files) {
+  const summary = { total: files.length, easy: 0, medium: 0, hard: 0, failed: 0 };
+  for (const f of files) {
+    if (f.status === 'failed') {
+      summary.failed++;
+    } else if (f.difficulty === 'Easy') {
+      summary.easy++;
+    } else if (f.difficulty === 'Medium') {
+      summary.medium++;
+    } else if (f.difficulty === 'Hard') {
+      summary.hard++;
+    }
+  }
+  return summary;
+}
+
+function buildReport({ folderPath, outputPath, summary, files }) {
+  const lines = [];
+  lines.push('# SQLShift 변환 검토 리포트', '');
+  lines.push(`- 원본 폴더: \`${folderPath}\``);
+  lines.push(`- 출력 폴더: \`${outputPath}\``);
+  lines.push(
+    `- 총 ${summary.total}개 — Easy ${summary.easy} / Medium ${summary.medium} / ` +
+      `Hard ${summary.hard} / 실패 ${summary.failed}`
+  );
+  lines.push('', '## 파일별 결과', '');
+  lines.push('| 파일 | 상태 | 난이도 | 경고 수 |');
+  lines.push('|------|------|--------|---------|');
+  for (const f of files) {
+    const warnCount = Array.isArray(f.warnings) ? f.warnings.length : 0;
+    lines.push(`| ${f.file} | ${f.status} | ${f.difficulty || '-'} | ${warnCount} |`);
+  }
+
+  // 경고/실패 상세
+  const detailed = files.filter(
+    (f) => (Array.isArray(f.warnings) && f.warnings.length) || f.error
+  );
+  if (detailed.length) {
+    lines.push('', '## 경고 · 실패 상세', '');
+    for (const f of detailed) {
+      lines.push(`### ${f.file} (${f.status}${f.difficulty ? `, ${f.difficulty}` : ''})`);
+      if (f.error) lines.push(`- ❌ ${f.error}`);
+      for (const w of f.warnings || []) lines.push(`- ⚠️ ${w}`);
+      lines.push('');
+    }
+  }
+  return lines.join('\n') + '\n';
+}
+
+// POST /api/convert-batch  (폴더 일괄)
+router.post('/convert-batch', async (req, res) => {
+  const { folderPath, outputPath } = req.body || {};
+
+  if (typeof folderPath !== 'string' || folderPath.trim() === '') {
+    return res.status(400).json({ error: 'folderPath(문자열)는 필수입니다.' });
+  }
+  if (typeof outputPath !== 'string' || outputPath.trim() === '') {
+    return res.status(400).json({ error: 'outputPath(문자열)는 필수입니다.' });
+  }
+
+  const folderRoot = path.resolve(folderPath);
+  const outputRoot = path.resolve(outputPath);
+
+  // outputRoot 가 folderRoot 내부면 변환 결과가 다시 입력으로 잡혀 무한/오염 → 차단 (§11-4)
+  if (isInside(folderRoot, outputRoot)) {
+    return res
+      .status(400)
+      .json({ error: 'outputPath 는 folderPath 내부에 둘 수 없습니다.' });
+  }
+
+  try {
+    const stat = await fsp.stat(folderRoot);
+    if (!stat.isDirectory()) {
+      return res.status(400).json({ error: 'folderPath 는 폴더여야 합니다.' });
+    }
+  } catch {
+    return res.status(400).json({ error: 'folderPath 가 존재하지 않습니다.' });
+  }
+
+  try {
+    const targets = await listTargets(folderRoot);
+    if (targets.length === 0) {
+      return res.json({
+        summary: { total: 0, easy: 0, medium: 0, hard: 0, failed: 0 },
+        files: [],
+        reportPath: null,
+      });
+    }
+
+    const files = await runPool(targets, CONCURRENCY, (rel) =>
+      processFile(rel, folderRoot, outputRoot)
+    );
+
+    const summary = buildSummary(files);
+    const report = buildReport({ folderPath: folderRoot, outputPath: outputRoot, summary, files });
+
+    await fsp.mkdir(outputRoot, { recursive: true });
+    const reportFull = path.join(outputRoot, REPORT_NAME);
+    await fsp.writeFile(reportFull, report, 'utf8');
+
+    return res.json({ summary, files, reportPath: reportFull });
+  } catch (e) {
+    return res.status(500).json({ error: `일괄 변환 실패: ${e.message}` });
+  }
+});
+
+module.exports = router;
