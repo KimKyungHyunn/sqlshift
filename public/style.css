@@ -150,11 +150,56 @@ body {
 
 .batch-summary {
   display: flex;
-  gap: 12px;
+  gap: 16px;
   padding: 12px 20px;
   background: #fff;
   border-bottom: 1px solid #e4e7eb;
+  align-items: center;
 }
+
+/* 도넛 차트 박스 (좌측, 고정 폭) */
+.batch-chart-wrap {
+  position: relative;
+  width: 140px;
+  height: 140px;
+  flex-shrink: 0;
+}
+.batch-chart-wrap canvas {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+}
+.batch-chart-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+.chart-total-num {
+  font-size: 26px;
+  font-weight: 700;
+  color: #1f2933;
+  line-height: 1;
+}
+.chart-total-label {
+  font-size: 11px;
+  color: #616e7c;
+  margin-top: 2px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+/* 기존 카드 5개를 가로 묶음으로 (오른쪽 영역 차지) */
+.summary-cards-group {
+  flex: 1;
+  display: flex;
+  gap: 12px;
+  min-width: 0;
+}
+
 .summary-card {
   flex: 1;
   padding: 10px 12px;
@@ -466,4 +511,111 @@ button.is-loading::before {
 @keyframes progressSlide {
   0%   { transform: translateX(-100%); }
   100% { transform: translateX(330%); }
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   결과 등장 애니메이션 (발표용 비주얼 2단계)
+   원칙: 색·위치 계산은 일절 변경하지 않음. 이미 그려진 결과가
+        "나타나는 방식"에만 CSS animation 을 얹는다.
+   ═══════════════════════════════════════════════════════════════ */
+
+/* ───── 단건 모드 ───── */
+
+/* 결과 패널 자체 fade-in (skeleton 숨김 직후 트리거됨) */
+.editor-stage.result-entering > .editor {
+  animation: editor-fade-in 350ms ease-out both;
+}
+@keyframes editor-fade-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* 양쪽 Monaco 의 하이라이트 (hl-*) 가 투명에서 원래 색으로 천천히 입혀짐.
+   .editor 안의 hl-* 만 잡아 다른 영역 오염 방지.
+   100% 키프레임 미지정 → 클래스의 정상 스타일 (!important 배경) 로 복귀. */
+body.results-entering .editor [class*="hl-"] {
+  animation: hl-enter 420ms ease-out 80ms both;
+}
+@keyframes hl-enter {
+  0% {
+    background-color: transparent !important;
+    box-shadow: none !important;
+  }
+}
+
+/* 난이도 뱃지 — 보일 때 살짝 튀어나오는 팝 */
+.badge:not([hidden]) {
+  animation: badge-pop 320ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+@keyframes badge-pop {
+  0%   { opacity: 0; transform: scale(0.5); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+/* 경고 박스 — 위에서 살짝 내려오며 등장 */
+.warnings:not([hidden]) {
+  animation: slide-from-top 280ms ease-out both;
+}
+@keyframes slide-from-top {
+  from { opacity: 0; transform: translateY(-6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* ───── 폴더 모드 ───── */
+
+/* 요약 카드 — 좌→우 살짝 stagger (toggle :not([hidden]) 첫 매칭에만 발동) */
+.batch-summary:not([hidden]) .summary-card {
+  animation: card-fade-in 340ms ease-out both;
+}
+.batch-summary:not([hidden]) .summary-card:nth-child(1) { animation-delay: 0ms;   }
+.batch-summary:not([hidden]) .summary-card:nth-child(2) { animation-delay: 50ms;  }
+.batch-summary:not([hidden]) .summary-card:nth-child(3) { animation-delay: 100ms; }
+.batch-summary:not([hidden]) .summary-card:nth-child(4) { animation-delay: 150ms; }
+.batch-summary:not([hidden]) .summary-card:nth-child(5) { animation-delay: 200ms; }
+@keyframes card-fade-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* 결과 표 행 — 첫 렌더(.first-render)에서만 위에서부터 stagger fade-in.
+   필터/정렬 재렌더는 즉시 표시 (애니메이션 안 함). */
+.batch-results.first-render tbody tr {
+  animation: row-fade-in 260ms ease-out both;
+}
+@keyframes row-fade-in {
+  from { opacity: 0; transform: translateY(-3px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* ───── EXPLAIN 모드 ───── */
+
+/* 결과 3블록 순차 fade-in */
+#explainResults:not([hidden]) .explain-block {
+  animation: block-fade-in 300ms ease-out both;
+}
+#explainResults:not([hidden]) .explain-block:nth-child(1) { animation-delay: 0ms;   }
+#explainResults:not([hidden]) .explain-block:nth-child(2) { animation-delay: 100ms; }
+#explainResults:not([hidden]) .explain-block:nth-child(3) { animation-delay: 200ms; }
+@keyframes block-fade-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* issues 항목 stagger (severity 정렬된 순서로) */
+#explainResults:not([hidden]) .explain-issues li {
+  animation: row-fade-in 240ms ease-out both;
+}
+#explainResults:not([hidden]) .explain-issues li:nth-child(1)  { animation-delay: 220ms; }
+#explainResults:not([hidden]) .explain-issues li:nth-child(2)  { animation-delay: 260ms; }
+#explainResults:not([hidden]) .explain-issues li:nth-child(3)  { animation-delay: 300ms; }
+#explainResults:not([hidden]) .explain-issues li:nth-child(4)  { animation-delay: 340ms; }
+#explainResults:not([hidden]) .explain-issues li:nth-child(n+5){ animation-delay: 380ms; }
+
+/* ───── 공통: 사용자 모션 환경설정 존중 ───── */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-delay: 0ms !important;
+    transition-duration: 0.001ms !important;
+  }
 }

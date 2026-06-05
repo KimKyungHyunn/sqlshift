@@ -22,6 +22,10 @@ app.use(
   '/vendor/jszip',
   express.static(path.join(__dirname, '..', 'node_modules', 'jszip', 'dist'))
 );
+app.use(
+  '/vendor/chartjs',
+  express.static(path.join(__dirname, '..', 'node_modules', 'chart.js', 'dist'))
+);
 
 // 헬스체크
 app.get('/api/health', (req, res) => {

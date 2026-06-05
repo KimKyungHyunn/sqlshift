@@ -197,8 +197,125 @@ function setBtnLoading(btn, on, loadingText) {
 }
 
 const resultSkeletonEl = document.getElementById('resultSkeleton');
+const resultStageEl = resultSkeletonEl ? resultSkeletonEl.closest('.editor-stage') : null;
+const RESULT_ENTER_MS = 700; // CSS animation 의 가장 긴 keyframe duration + delay 와 일치
 function showResultSkeleton() { if (resultSkeletonEl) resultSkeletonEl.hidden = false; }
-function hideResultSkeleton() { if (resultSkeletonEl) resultSkeletonEl.hidden = true; }
+function hideResultSkeleton() {
+  if (!resultSkeletonEl) return;
+  resultSkeletonEl.hidden = true;
+  // 결과/하이라이트 fade-in 트리거 (애니메이션만 — 색·위치 계산엔 일절 개입 안 함).
+  // 클래스 제거 → reflow → 다시 부여 → 일정 시간 뒤 제거. 이 패턴이 있어야 두 번째 변환에서도 재발동.
+  if (resultStageEl) resultStageEl.classList.remove('result-entering');
+  document.body.classList.remove('results-entering');
+  // 강제 reflow (브라우저가 두 클래스 토글을 한 프레임으로 합치는 걸 방지)
+  void document.body.offsetWidth;
+  if (resultStageEl) resultStageEl.classList.add('result-entering');
+  document.body.classList.add('results-entering');
+  setTimeout(() => {
+    if (resultStageEl) resultStageEl.classList.remove('result-entering');
+    document.body.classList.remove('results-entering');
+  }, RESULT_ENTER_MS);
+}
+
+// ─────────────────────────────────────────────────────────────
+// 폴더 모드 도넛 차트 (Chart.js, 로컬 서빙).
+// - typeof Chart 가드: 로드 실패 시 wrap 을 숨겨 기존 카드만 사용 (graceful fallback)
+// - 재변환 시 이전 인스턴스 destroy → 메모리 누수 방지
+// ─────────────────────────────────────────────────────────────
+let batchChart = null;
+let batchChartUnavailable = false; // 한 번 실패하면 다음 호출에서 재시도 안 함
+
+function destroyBatchChart() {
+  if (batchChart) {
+    try { batchChart.destroy(); } catch (_) { /* ignore */ }
+    batchChart = null;
+  }
+}
+
+function renderBatchChart(summary) {
+  const wrap = document.getElementById('batchChartWrap');
+  const canvas = document.getElementById('batchChart');
+  const centerNum = document.getElementById('chartTotalNum');
+
+  // Chart.js 로드 실패 시 wrap 숨기고 카드만 표시 (폴백)
+  if (typeof Chart !== 'function') {
+    if (!batchChartUnavailable) {
+      console.warn('[SQLShift] Chart.js 가 window.Chart 로 로드되지 않음 — 도넛 차트 생략, 카드만 표시');
+      batchChartUnavailable = true;
+    }
+    if (wrap) wrap.style.display = 'none';
+    return;
+  }
+  if (!wrap || !canvas) return;
+  wrap.style.display = '';
+
+  if (centerNum) centerNum.textContent = String(summary.total || 0);
+
+  // 이전 인스턴스 제거 (재변환 누수 방지)
+  destroyBatchChart();
+
+  // 합계가 0 이면 도넛이 그려지지 않으므로 placeholder 한 조각만
+  const allZero =
+    !summary.easy && !summary.medium && !summary.hard && !summary.failed;
+  const data = allZero
+    ? { labels: ['데이터 없음'], values: [1], colors: ['#e4e7eb'] }
+    : {
+        labels: ['Easy', 'Medium', 'Hard', '실패'],
+        values: [summary.easy, summary.medium, summary.hard, summary.failed],
+        // 기존 .badge.Easy/.Medium/.Hard 색 + summary-card.failed 보더 색과 통일
+        colors: ['#2bb673', '#f0a020', '#e0294a', '#6b7280'],
+      };
+
+  batchChart = new Chart(canvas, {
+    type: 'doughnut',
+    data: {
+      labels: data.labels,
+      datasets: [{
+        data: data.values,
+        backgroundColor: data.colors,
+        borderColor: '#fff',
+        borderWidth: 2,
+        hoverOffset: 6,
+      }],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: true,
+      cutout: '68%',
+      animation: { duration: 700, easing: 'easeOutCubic' },
+      plugins: {
+        legend: { display: false }, // 카드가 이미 라벨/숫자 역할
+        tooltip: allZero
+          ? { enabled: false }
+          : {
+              callbacks: {
+                label: (ctx) => {
+                  const v = ctx.parsed;
+                  const total = summary.total || 1;
+                  const pct = Math.round((v / total) * 100);
+                  return `${ctx.label}: ${v} (${pct}%)`;
+                },
+              },
+            },
+      },
+    },
+  });
+}
+
+// 숫자 0 → target 카운트업 (ease-out cubic, 약 700ms)
+function animateCounter(el, target, duration = 700) {
+  if (!el) return;
+  const tgt = Number(target) || 0;
+  if (tgt === 0) { el.textContent = '0'; return; }
+  const startTime = performance.now();
+  function tick(now) {
+    const t = Math.min(1, (now - startTime) / duration);
+    const eased = 1 - Math.pow(1 - t, 3);
+    el.textContent = String(Math.round(tgt * eased));
+    if (t < 1) requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
 
 const batchProgressEl = document.getElementById('batchProgress');
 const batchProgressFill = batchProgressEl ? batchProgressEl.querySelector('.progress-fill') : null;
@@ -530,21 +647,50 @@ function sortFiles(files, key) {
   return arr;
 }
 
+// 첫 렌더 감지용 — 새 batchResults 객체이면 카운터/행 stagger 애니메이션 발동,
+// 같은 객체 재렌더(필터·정렬)면 즉시 표시.
+let _lastAnimatedBatchResults = null;
+
 function renderBatchResults() {
-  // 결과 없으면 빈 상태 안내
+  // 결과 없으면 빈 상태 안내 + 차트 정리
   if (!batchResults) {
     batchResultsBody.innerHTML =
       '<tr class="empty-row"><td colspan="4">아직 변환 결과가 없습니다.</td></tr>';
+    destroyBatchChart();
+    _lastAnimatedBatchResults = null;
     return;
   }
   const { summary, files } = batchResults;
   batchSummaryEl.hidden = false;
   batchFilterEl.hidden = false;
-  $('sumTotal').textContent = summary.total;
-  $('sumEasy').textContent = summary.easy;
-  $('sumMedium').textContent = summary.medium;
-  $('sumHard').textContent = summary.hard;
-  $('sumFailed').textContent = summary.failed;
+
+  const isFirstRender = batchResults !== _lastAnimatedBatchResults;
+  _lastAnimatedBatchResults = batchResults;
+
+  // 첫 렌더에선 카운트업 + 도넛, 재렌더(필터·정렬)에선 즉시 표기 (차트 그대로 둠)
+  if (isFirstRender) {
+    animateCounter($('sumTotal'),  summary.total);
+    animateCounter($('sumEasy'),   summary.easy);
+    animateCounter($('sumMedium'), summary.medium);
+    animateCounter($('sumHard'),   summary.hard);
+    animateCounter($('sumFailed'), summary.failed);
+    renderBatchChart(summary);
+  } else {
+    $('sumTotal').textContent  = summary.total;
+    $('sumEasy').textContent   = summary.easy;
+    $('sumMedium').textContent = summary.medium;
+    $('sumHard').textContent   = summary.hard;
+    $('sumFailed').textContent = summary.failed;
+  }
+
+  // 행 stagger fade-in 은 첫 렌더에만 (필터 클릭마다 깜빡거리지 않게)
+  const resultsContainer = document.querySelector('.batch-results');
+  if (resultsContainer) {
+    resultsContainer.classList.toggle('first-render', isFirstRender);
+    if (isFirstRender) {
+      setTimeout(() => resultsContainer.classList.remove('first-render'), 900);
+    }
+  }
 
   const filter = batchFilterSelect.value;
   const sortKey = batchSortSelect.value;
@@ -557,7 +703,11 @@ function renderBatchResults() {
     return;
   }
 
-  const rows = sorted.map((f) => {
+  // 행마다 inline animation-delay. 첫 렌더에서만 CSS animation 이 매칭되므로(.first-render),
+  // 재렌더 시엔 이 style 이 있어도 무시됨.
+  const stepMs = sorted.length > 0 ? Math.min(20, 500 / sorted.length) : 0;
+
+  const rows = sorted.map((f, idx) => {
     const warnings = Array.isArray(f.warnings) ? f.warnings : [];
     const warnCount = warnings.length;
     const diff = f.difficulty || '-';
@@ -569,8 +719,9 @@ function renderBatchResults() {
         : '';
     const warnCellClass = warnCount || f.error ? 'warn-cell has-warn' : 'warn-cell';
     const warnDisplay = f.error ? `${warnCount} (err)` : `${warnCount}`;
+    const delay = Math.round(stepMs * idx);
     return (
-      `<tr class="row-${f.status}">` +
+      `<tr class="row-${f.status}" style="animation-delay:${delay}ms">` +
       `<td class="cell-filename">${escapeHtml(f.filename)}</td>` +
       `<td>${diffCell}</td>` +
       `<td class="status-${f.status}">${f.status}</td>` +
