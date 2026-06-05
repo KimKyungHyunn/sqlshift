@@ -286,6 +286,7 @@ async function processUploadedFile({ filename, content }) {
     status,
     difficulty: result.difficulty,
     warnings: result.warnings || [],
+    mappings: result.mappings || [], // 폴더 모드 비교 모달의 좌우 동일 색 하이라이트용
     converted: result.converted,
   };
 }

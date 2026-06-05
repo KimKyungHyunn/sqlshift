@@ -156,8 +156,14 @@ function applyHighlights(mappings) {
 // 모델 + 위치에서 해당 mapping의 note를 찾는다 (호버 툴팁용).
 // 데코레이션과 동일하게 해소된 범위(srcRanges/dstRanges)를 그대로 사용한다.
 function mappingNoteAt(model, position) {
+  // 단건 모드의 모델일 때만 응답. 폴더 비교 모달은 자체 hover provider 를 따로 등록함
+  // (이 가드 없으면 모달 hover 시 단건 모드의 stale dstRanges 와 우연 매칭 가능).
+  if (!sourceEditor || !resultEditor) return null;
+  const srcModel = sourceEditor.getModel();
+  const dstModel = resultEditor.getModel();
+  if (model !== srcModel && model !== dstModel) return null;
   const offset = model.getOffsetAt(position);
-  const isSource = sourceEditor && model === sourceEditor.getModel();
+  const isSource = model === srcModel;
   const ranges = isSource ? srcRanges : dstRanges;
   for (const r of ranges) {
     if (offset >= r.start && offset < r.end) {
@@ -202,6 +208,7 @@ const RESULT_ENTER_MS = 700; // CSS animation 의 가장 긴 keyframe duration +
 function showResultSkeleton() { if (resultSkeletonEl) resultSkeletonEl.hidden = false; }
 function hideResultSkeleton() {
   if (!resultSkeletonEl) return;
+  if (resultSkeletonEl.hidden) return; // 이미 숨겨져 있으면 no-op (애니메이션 재발동 회피)
   resultSkeletonEl.hidden = true;
   // 결과/하이라이트 fade-in 트리거 (애니메이션만 — 색·위치 계산엔 일절 개입 안 함).
   // 클래스 제거 → reflow → 다시 부여 → 일정 시간 뒤 제거. 이 패턴이 있어야 두 번째 변환에서도 재발동.
@@ -215,6 +222,71 @@ function hideResultSkeleton() {
     if (resultStageEl) resultStageEl.classList.remove('result-entering');
     document.body.classList.remove('results-entering');
   }, RESULT_ENTER_MS);
+}
+
+// ─────────────────────────────────────────────────────────────
+// 변환 결과 타이핑 연출 (단건 모드 · 비주얼 5단계)
+// 받아온 converted 문자열을 점진적으로 setValue 하는 연출.
+// 색칠/매핑 위치 로직(applyHighlights/resolveRanges/deltaDecorations)은 변경 없음.
+// 타이핑 완료 후 평소처럼 호출 → resolveRanges 가 indexOf 로 찾는 텍스트가 완전 동일.
+// prefers-reduced-motion 이면 즉시 표시.
+// ─────────────────────────────────────────────────────────────
+function prefersReducedMotion() {
+  return !!(
+    window.matchMedia &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
+}
+
+function typeOutTo(editor, fullText) {
+  return new Promise((resolve) => {
+    if (!fullText || prefersReducedMotion()) {
+      editor.setValue(fullText || '');
+      resolve();
+      return;
+    }
+
+    const totalLen = fullText.length;
+    // 600~1400ms 사이로 길이 적응 (짧은 SQL 도 의도성 있게, 긴 SQL 도 상한)
+    const targetMs = Math.min(1400, Math.max(600, totalLen * 8));
+    const tickMs = 30;
+    const totalTicks = Math.ceil(targetMs / tickMs);
+    const charsPerTick = Math.max(1, Math.ceil(totalLen / totalTicks));
+
+    const startMs = performance.now();
+    let pos = 0;
+
+    function tick() {
+      pos = Math.min(totalLen, pos + charsPerTick);
+      if (pos < totalLen) {
+        // 커서 ▌ ↔ ' '(공백) 토글 (250ms). 너비 유지로 텍스트 흔들림 방지.
+        const elapsed = performance.now() - startMs;
+        const cursorOn = Math.floor(elapsed / 250) % 2 === 0;
+        editor.setValue(fullText.slice(0, pos) + (cursorOn ? '▌' : ' '));
+        setTimeout(tick, tickMs);
+      } else {
+        // 최종: 깨끗한 텍스트 → applyHighlights 의 indexOf 가 정확히 매칭
+        editor.setValue(fullText);
+        resolve();
+      }
+    }
+    tick();
+  });
+}
+
+// 변환 중 우측 패널 외곽 네온 펄스 토글 (CSS 의 .editor-stage.processing::after)
+function setEditorPulse(on) {
+  if (!resultStageEl) return;
+  resultStageEl.classList.toggle('processing', !!on);
+}
+
+// 새로 생긴 hl-* span 들의 fade-in 재발동.
+// (typeOutTo 동안 1s+ 흘러 hideResultSkeleton 에서 켰던 results-entering 이미 해제됨)
+function triggerHighlightFadeIn() {
+  document.body.classList.remove('results-entering');
+  void document.body.offsetWidth;
+  document.body.classList.add('results-entering');
+  setTimeout(() => document.body.classList.remove('results-entering'), 600);
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -340,6 +412,7 @@ function setBatchProgressIndeterminate() {
   batchProgressFill.style.width = ''; // CSS 가 35% 로 잡고 슬라이딩 애니메이션
 }
 
+
 async function convert() {
   const source = sourceEditor.getValue();
   if (!source.trim()) {
@@ -354,9 +427,10 @@ async function convert() {
   clearHighlights();
   showDifficulty(null);
   showWarnings([]);
-  // 비주얼 후크 (로직 변경 없음): 버튼 스피너 + 우측 패널 shimmer
+  // 비주얼 후크 (로직 변경 없음): 버튼 스피너 + 우측 패널 shimmer + 외곽 네온 펄스
   setBtnLoading(convertBtn, true, 'AI 변환 중...');
   showResultSkeleton();
+  setEditorPulse(true);
 
   try {
     const resp = await fetch('/api/convert', {
@@ -371,25 +445,32 @@ async function convert() {
       return;
     }
 
-    resultEditor.setValue(data.converted || '');
+    // 결과 표시 파이프라인 (비주얼 5단계):
+    //   skeleton OFF → 타이핑 연출(typeOutTo) → applyHighlights (색칠 로직 그대로) → 하이라이트 fade-in
+    // ※ applyHighlights / resolveRanges / deltaDecorations 함수 본문 무수정.
+    //    setValue 의 최종 텍스트도 기존과 완전 동일 (typeOutTo 가 마지막에 setValue(fullText) 호출).
+    hideResultSkeleton();
     // 난이도/경고를 먼저 렌더 → 하이라이트에서 문제가 생겨도 영향 없도록 격리
     showDifficulty(data.difficulty);
     showWarnings(data.warnings);
     copyBtn.disabled = !data.converted;
+    await typeOutTo(resultEditor, data.converted || '');
     try {
       applyHighlights(data.mappings);
     } catch (e) {
       console.error('하이라이트 적용 실패:', e);
       currentMappings = Array.isArray(data.mappings) ? data.mappings : [];
     }
+    triggerHighlightFadeIn();
     setStatus(`완료 (변경 ${currentMappings.length}건)`);
   } catch (e) {
     setStatus(`요청 실패: ${e.message}`);
   } finally {
     convertBtn.disabled = false;
-    // 비주얼 후크 해제
+    // 비주얼 후크 해제 (성공 경로에선 hideResultSkeleton 이 가드로 no-op)
     setBtnLoading(convertBtn, false);
     hideResultSkeleton();
+    setEditorPulse(false);
   }
 }
 
@@ -481,6 +562,7 @@ const batchResultsBody = $('batchResultsBody');
 
 let selectedFiles = []; // 변환 대상으로 필터된 File 객체 배열
 let batchResults = null; // 서버 응답 { summary, files, report }
+let lastUploadedSources = Object.create(null); // filename → 원본 문자열 (모달 좌측 패널용)
 
 function setBatchStatus(msg) {
   batchStatusEl.textContent = msg || '';
@@ -557,23 +639,26 @@ async function runBatch() {
   batchSummaryEl.hidden = true;
   batchFilterEl.hidden = true;
   renderBatchResults();
-  // 비주얼 후크: 버튼 스피너 + 진행 막대 (결정형 0%)
+  // 비주얼 후크: 버튼 스피너 + 진행 막대 (결정형 0% → 무결정형 슬라이딩)
   setBtnLoading(batchConvertBtn, true, '변환 중...');
   showBatchProgress();
   setBatchProgressPercent(0);
 
-  // 1) 클라이언트에서 파일 본문 읽기 (진행 표시)
+  // 1) 클라이언트에서 파일 본문 읽기 (진행 표시) + 모달 비교용으로 원본 보관
   setBatchStatus(`파일 읽는 중... 0/${selectedFiles.length}`);
   const payloadFiles = [];
+  lastUploadedSources = Object.create(null);
   for (let i = 0; i < selectedFiles.length; i++) {
     const f = selectedFiles[i];
     const filename = f.webkitRelativePath || f.name;
     try {
       const content = await readFileAsText(f);
       payloadFiles.push({ filename, content });
+      lastUploadedSources[filename] = content;
     } catch (e) {
       // 본문 읽기 실패는 빈 문자열로 보내 서버가 실패 처리하게 함 (결과 표에는 남음)
       payloadFiles.push({ filename, content: '' });
+      lastUploadedSources[filename] = '';
     }
     setBatchStatus(`파일 읽는 중... ${i + 1}/${selectedFiles.length}`);
     setBatchProgressPercent(((i + 1) / selectedFiles.length) * 100);
@@ -721,7 +806,7 @@ function renderBatchResults() {
     const warnDisplay = f.error ? `${warnCount} (err)` : `${warnCount}`;
     const delay = Math.round(stepMs * idx);
     return (
-      `<tr class="row-${f.status}" style="animation-delay:${delay}ms">` +
+      `<tr class="row-${f.status}" data-filename="${escapeHtml(f.filename)}" style="animation-delay:${delay}ms">` +
       `<td class="cell-filename">${escapeHtml(f.filename)}</td>` +
       `<td>${diffCell}</td>` +
       `<td class="status-${f.status}">${f.status}</td>` +
@@ -938,3 +1023,194 @@ explainInput.addEventListener('keydown', (e) => {
     if (!explainBtn.disabled) runExplain();
   }
 });
+
+// ═══════════════════════════════════════════════════════════════
+// 폴더 모드: 행 클릭 → 좌우 비교 모달
+// 색칠 위치 계산은 단건 모드와 동일한 resolveRanges / buildDecorations 를 그대로 재사용.
+// 모달 전용 hover provider 만 별도로 등록·dispose 해서 단건 모드와 충돌 없음.
+// ═══════════════════════════════════════════════════════════════
+
+const compareModalEl            = document.getElementById('compareModal');
+const compareModalCloseBtn      = document.getElementById('compareModalClose');
+const compareModalOverlayEl     = compareModalEl ? compareModalEl.querySelector('.modal-overlay') : null;
+const compareModalFilenameEl    = document.getElementById('compareModalFilename');
+const compareModalDifficultyEl  = document.getElementById('compareModalDifficulty');
+const compareModalStatusEl      = document.getElementById('compareModalStatus');
+const compareSrcEditorEl        = document.getElementById('compareSrcEditor');
+const compareDstEditorEl        = document.getElementById('compareDstEditor');
+const compareModalWarningsEl    = document.getElementById('compareModalWarnings');
+const compareModalWarningsListEl= document.getElementById('compareModalWarningsList');
+
+// Monaco 인스턴스는 처음 열 때 1회 생성, 이후 재사용 (DOM 컨테이너 유지로 layout 비용 절약).
+let compareSrcEditor = null;
+let compareDstEditor = null;
+let compareSrcDecorations = [];
+let compareDstDecorations = [];
+let compareHoverDisposables = [];
+
+function disposeCompareHovers() {
+  for (const d of compareHoverDisposables) {
+    try { d.dispose(); } catch (_) { /* ignore */ }
+  }
+  compareHoverDisposables = [];
+}
+
+function openCompareModal(file, sourceText) {
+  if (!compareModalEl) return;
+  if (typeof monaco === 'undefined') {
+    console.warn('[SQLShift] Monaco 미로드 — 비교 모달 표시 불가');
+    return;
+  }
+
+  // 제목 / 난이도 뱃지 / 상태
+  compareModalFilenameEl.textContent = file.filename;
+  if (file.difficulty) {
+    compareModalDifficultyEl.textContent = `난이도: ${file.difficulty}`;
+    compareModalDifficultyEl.className = `badge ${file.difficulty}`;
+    compareModalDifficultyEl.hidden = false;
+  } else {
+    compareModalDifficultyEl.hidden = true;
+  }
+  compareModalStatusEl.textContent = file.status || '-';
+  compareModalStatusEl.className = `modal-status status-${file.status || 'failed'}`;
+
+  // 경고 + 에러
+  const warnings = Array.isArray(file.warnings) ? file.warnings : [];
+  if (warnings.length === 0 && !file.error) {
+    compareModalWarningsEl.hidden = true;
+  } else {
+    compareModalWarningsListEl.innerHTML = '';
+    if (file.error) {
+      const li = document.createElement('li');
+      li.textContent = `❌ ${file.error}`;
+      compareModalWarningsListEl.appendChild(li);
+    }
+    for (const w of warnings) {
+      const li = document.createElement('li');
+      li.textContent = w;
+      compareModalWarningsListEl.appendChild(li);
+    }
+    compareModalWarningsEl.hidden = false;
+  }
+
+  // 모달 표시 (Monaco layout 이 컨테이너 크기 측정 가능하도록 먼저 보여줌)
+  compareModalEl.hidden = false;
+
+  const lang = /\.xml$/i.test(file.filename) ? 'xml' : 'sql';
+  const srcText = sourceText || '';
+  const dstText = file.converted || '';
+
+  // Monaco 에디터 생성/재사용
+  if (!compareSrcEditor) {
+    compareSrcEditor = monaco.editor.create(compareSrcEditorEl, {
+      value: srcText,
+      language: lang,
+      readOnly: true,
+      automaticLayout: true,
+      minimap: { enabled: false },
+      fontSize: 13,
+      scrollBeyondLastLine: false,
+      wordWrap: 'on',
+    });
+  } else {
+    monaco.editor.setModelLanguage(compareSrcEditor.getModel(), lang);
+    compareSrcEditor.setValue(srcText);
+  }
+  if (!compareDstEditor) {
+    compareDstEditor = monaco.editor.create(compareDstEditorEl, {
+      value: dstText,
+      language: lang,
+      readOnly: true,
+      automaticLayout: true,
+      minimap: { enabled: false },
+      fontSize: 13,
+      scrollBeyondLastLine: false,
+      wordWrap: 'on',
+    });
+  } else {
+    monaco.editor.setModelLanguage(compareDstEditor.getModel(), lang);
+    compareDstEditor.setValue(dstText);
+  }
+
+  // 색칠 — 단건 모드의 resolveRanges + buildDecorations 그대로 재사용 (변형 없음)
+  const mappings = Array.isArray(file.mappings) ? file.mappings : [];
+  const lineFallback = mappings.length > LINE_FALLBACK_THRESHOLD;
+  const srcModel = compareSrcEditor.getModel();
+  const dstModel = compareDstEditor.getModel();
+  const cmpSrcRanges = resolveRanges(srcModel, mappings, 'src');
+  const cmpDstRanges = resolveRanges(dstModel, mappings, 'dst');
+  // 이전 decoration ID 를 넘겨야 누적되지 않음 (재사용 시 stale 제거 보장)
+  compareSrcDecorations = compareSrcEditor.deltaDecorations(
+    compareSrcDecorations,
+    buildDecorations(srcModel, cmpSrcRanges, lineFallback)
+  );
+  compareDstDecorations = compareDstEditor.deltaDecorations(
+    compareDstDecorations,
+    buildDecorations(dstModel, cmpDstRanges, lineFallback)
+  );
+
+  // 모달 전용 hover provider — 클로저로 srcModel/dstModel/ranges 캡쳐. 닫을 때 dispose.
+  disposeCompareHovers();
+  const hoverProvider = {
+    provideHover(model, position) {
+      let ranges = null;
+      if (model === srcModel) ranges = cmpSrcRanges;
+      else if (model === dstModel) ranges = cmpDstRanges;
+      else return null;
+      const offset = model.getOffsetAt(position);
+      for (const r of ranges) {
+        if (offset >= r.start && offset < r.end) {
+          return { contents: [{ value: `**변환 노트**: ${r.mapping.note || '(설명 없음)'}` }] };
+        }
+      }
+      return null;
+    },
+  };
+  compareHoverDisposables.push(
+    monaco.languages.registerHoverProvider('sql', hoverProvider),
+    monaco.languages.registerHoverProvider('xml', hoverProvider)
+  );
+
+  // 모달 처음 열 때 컨테이너가 막 visible 이 돼서 0 사이즈일 수 있음 — 한 프레임 뒤 layout
+  requestAnimationFrame(() => {
+    if (compareSrcEditor) compareSrcEditor.layout();
+    if (compareDstEditor) compareDstEditor.layout();
+  });
+}
+
+function closeCompareModal() {
+  if (!compareModalEl || compareModalEl.hidden) return;
+  compareModalEl.hidden = true;
+  disposeCompareHovers();
+  // Monaco 인스턴스는 유지하고 내용만 비움 (다음 오픈 시 setValue 로 재활용 → 누수·재생성 비용 회피)
+  if (compareSrcEditor) {
+    compareSrcDecorations = compareSrcEditor.deltaDecorations(compareSrcDecorations, []);
+    compareSrcEditor.setValue('');
+  }
+  if (compareDstEditor) {
+    compareDstDecorations = compareDstEditor.deltaDecorations(compareDstDecorations, []);
+    compareDstEditor.setValue('');
+  }
+}
+
+if (compareModalCloseBtn) compareModalCloseBtn.addEventListener('click', closeCompareModal);
+if (compareModalOverlayEl) compareModalOverlayEl.addEventListener('click', closeCompareModal);
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && compareModalEl && !compareModalEl.hidden) {
+    closeCompareModal();
+  }
+});
+
+// 결과 표 행 클릭 → 모달 오픈 (이벤트 위임)
+if (batchResultsBody) {
+  batchResultsBody.addEventListener('click', (e) => {
+    if (!batchResults) return;
+    const tr = e.target && e.target.closest ? e.target.closest('tr') : null;
+    if (!tr || tr.classList.contains('empty-row')) return;
+    const filename = tr.dataset.filename;
+    if (!filename) return;
+    const file = batchResults.files.find((f) => f.filename === filename);
+    if (!file) return;
+    openCompareModal(file, lastUploadedSources[filename]);
+  });
+}

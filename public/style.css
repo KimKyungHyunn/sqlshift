@@ -333,7 +333,9 @@ body {
 /* ───────────────────────── Folder mode ───────────────────────── */
 .batch-toolbar { gap: 14px; }
 
-.folder-picker {
+/* '.toolbar .folder-picker' 로 명세도(0,2,0) — '.toolbar label'(0,1,1) 보다 높게.
+   <label> 요소라 '.toolbar label' 의 어두운 회색 color 가 덮이던 명암 부족 해결. */
+.toolbar .folder-picker {
   display: inline-block;
   padding: 7px 16px;
   background: var(--nv-700);
@@ -346,7 +348,7 @@ body {
   transition: all var(--t-fast);
   font-family: var(--font-sans);
 }
-.folder-picker:hover {
+.toolbar .folder-picker:hover {
   background: var(--nv-800);
   border-color: var(--nv-800);
   transform: translateY(-1px);
@@ -738,7 +740,16 @@ button.is-loading::before {
 .skel-line {
   height: 14px;
   border-radius: var(--r-sm);
-  background: linear-gradient(90deg, var(--g-100) 25%, var(--g-200) 50%, var(--g-100) 75%);
+  /* 흰 배경에서 확실히 보이도록 baseline 을 중간 회색까지 끌어내림 (#cdd3dd ≈ 83% 명도).
+     shimmer peak (#eef4fb) 는 살짝 쿨톤 — AI/네이비 테마와 결. 명도 차 ~13% 로 띠 흐름 또렷. */
+  background: linear-gradient(
+    90deg,
+    #cdd3dd 0%,
+    #cdd3dd 28%,
+    #eef4fb 50%,
+    #cdd3dd 72%,
+    #cdd3dd 100%
+  );
   background-size: 200% 100%;
   animation: shimmer 1.4s ease-in-out infinite;
 }
@@ -775,6 +786,40 @@ button.is-loading::before {
 @keyframes progressSlide {
   0%   { transform: translateX(-100%); }
   100% { transform: translateX(330%); }
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   변환 중 네온 펄스 (단건 모드 우측 패널 외곽)
+   - .editor-stage.processing 클래스 토글로 ON/OFF
+   - pseudo-element 라 Monaco 내부 렌더에 영향 없음
+   - 네이비 + 살짝 시안 톤. 빔프로젝터 가독성 위해 blur 작게(22px), 강도 35%.
+   ═══════════════════════════════════════════════════════════════ */
+/* 변환 중 단건 모드 우측 패널 외곽 네온 펄스 (시안-네이비, 1.8s 호흡) */
+.editor-stage.processing::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: var(--r-lg);
+  border: 1.5px solid rgba(48, 156, 220, 0.32);
+  pointer-events: none;
+  animation: neon-pulse 1.8s ease-in-out infinite;
+}
+@keyframes neon-pulse {
+  /* rest: 외곽선만 옅게, 글로우 없음 → "호흡" 의 골짜기 */
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(48, 156, 220, 0);
+    border-color: rgba(48, 156, 220, 0.32);
+  }
+  /* peak: 또렷한 시안 글로우 + 외곽 halo + 약한 inset 광택.
+     강도 0.35 → 0.6, blur 22px → 36px, spread 2px → 5px, 외곽 halo 60px 추가.
+     색은 살짝 진한 시안(48,156,220) — 빔프로젝터 가독성. */
+  50% {
+    box-shadow:
+      0 0 36px 5px rgba(48, 156, 220, 0.6),
+      0 0 64px 8px rgba(48, 156, 220, 0.22),
+      inset 0 0 18px rgba(130, 200, 240, 0.14);
+    border-color: rgba(150, 210, 245, 0.95);
+  }
 }
 
 /* ═══════════════════════════════════════════════════════════════
@@ -866,6 +911,160 @@ body.results-entering .editor [class*="hl-"] {
 }
 
 /* ───────────────────────── Polish: scrollbar + focus ring ───────────────────────── */
+
+/* ═══════════════════════════════════════════════════════════════
+   비교 모달 (폴더 모드 행 클릭 → 좌우 Monaco 비교)
+   ═══════════════════════════════════════════════════════════════ */
+
+.modal[hidden] { display: none; }
+.modal {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+.modal-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.55);
+  backdrop-filter: blur(2px);
+  animation: modal-overlay-in 200ms ease-out;
+}
+.modal-dialog {
+  position: relative;
+  background: var(--bg-surface);
+  border-radius: var(--r-xl);
+  box-shadow: var(--shadow-lg), 0 0 0 1px rgba(15, 23, 42, 0.06);
+  width: min(1240px, 95vw);
+  height: min(820px, 92vh);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  animation: modal-dialog-in 220ms cubic-bezier(0.34, 1.4, 0.5, 1);
+}
+@keyframes modal-overlay-in {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+@keyframes modal-dialog-in {
+  from { opacity: 0; transform: scale(0.96) translateY(8px); }
+  to   { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+.modal-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  flex-shrink: 0;
+}
+.modal-title-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+}
+.modal-filename {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--text-primary);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.modal-status {
+  font-size: 10px;
+  text-transform: uppercase;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 3px 9px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--border-default);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.modal-status.status-ok     { color: #2bb673; border-color: rgba(43, 182, 115, 0.4); background: rgba(43, 182, 115, 0.08); }
+.modal-status.status-review { color: #b45309; border-color: rgba(180, 83, 9, 0.4);  background: rgba(240, 160, 32, 0.08); }
+.modal-status.status-failed { color: #e0294a; border-color: rgba(224, 41, 74, 0.4); background: rgba(224, 41, 74, 0.06); }
+
+.modal-close {
+  background: transparent;
+  border: none;
+  font-size: 24px;
+  line-height: 1;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 4px 12px;
+  border-radius: var(--r-md);
+  transition: all var(--t-fast);
+  flex-shrink: 0;
+  font-family: var(--font-sans);
+}
+.modal-close:hover {
+  background: var(--g-100);
+  color: var(--text-primary);
+}
+
+.modal-body {
+  flex: 1;
+  display: flex;
+  gap: 12px;
+  padding: 16px 20px;
+  min-height: 0;
+  background: var(--bg-page);
+}
+.modal-panel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.modal-panel-head {
+  font-weight: 600;
+  font-size: 11px;
+  color: var(--text-muted);
+  padding: 4px 4px 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.modal-editor {
+  flex: 1;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-xs);
+  min-height: 0;
+}
+
+.modal-warnings {
+  margin: 0;
+  padding: 12px 20px 14px;
+  background: var(--c-warn-bg);
+  border-top: 1px solid var(--c-warn-border);
+  flex-shrink: 0;
+  max-height: 25vh;
+  overflow-y: auto;
+}
+.modal-warnings .warnings-head {
+  font-weight: 600;
+  font-size: 12px;
+  margin-bottom: 6px;
+  color: var(--c-warn-text);
+}
+.modal-warnings ul { margin: 0; padding-left: 20px; }
+.modal-warnings li { font-size: 12px; line-height: 1.7; color: var(--g-800); }
+
+/* 결과 표 행을 클릭 가능하다고 표시 (empty-row 제외) */
+.batch-results tbody tr { cursor: pointer; }
+.batch-results tbody tr.empty-row { cursor: default; }
 
 /* WebKit/Chromium 전용 — 다른 브라우저는 기본 스크롤바 */
 ::-webkit-scrollbar {

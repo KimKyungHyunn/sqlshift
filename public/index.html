@@ -180,6 +180,35 @@ id | select_type | table | type | possible_keys | key  | rows   | Extra
     </section>
   </div>
 
+  <!-- ───────── 폴더 모드: 파일별 좌우 비교 모달 (행 클릭 시 오픈) ───────── -->
+  <div id="compareModal" class="modal" hidden>
+    <div class="modal-overlay"></div>
+    <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="compareModalFilename">
+      <div class="modal-head">
+        <div class="modal-title-group">
+          <span id="compareModalFilename" class="modal-filename"></span>
+          <span id="compareModalDifficulty" class="badge" hidden></span>
+          <span id="compareModalStatus" class="modal-status"></span>
+        </div>
+        <button id="compareModalClose" class="modal-close" aria-label="닫기" type="button">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="modal-panel">
+          <div class="modal-panel-head">Oracle (원본)</div>
+          <div id="compareSrcEditor" class="modal-editor"></div>
+        </div>
+        <div class="modal-panel">
+          <div class="modal-panel-head">Aurora MySQL (변환 결과)</div>
+          <div id="compareDstEditor" class="modal-editor"></div>
+        </div>
+      </div>
+      <div id="compareModalWarnings" class="modal-warnings" hidden>
+        <div class="warnings-head">⚠ 경고 / 검토 필요</div>
+        <ul id="compareModalWarningsList"></ul>
+      </div>
+    </div>
+  </div>
+
   <!-- ⚠ UMD 라이브러리들(JSZip / Chart.js)은 반드시 Monaco loader.js "앞"에 로드.
        Monaco 가 window.define/require (AMD) 를 깔면 UMD 가 define.amd 분기로 떨어져
        window.XXX 에 안 붙고, 동시에 그 익명 define 이 Monaco 가 fetch 중이던 모듈에
