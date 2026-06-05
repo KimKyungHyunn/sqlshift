@@ -367,3 +367,103 @@ body {
     grid-template-rows: minmax(160px, 40%) 1fr;
   }
 }
+
+/* ═══════════════════════════════════════════════════════════════
+   로딩 비주얼 — 발표용 시각 효과 (순수 CSS · 외부 의존 없음)
+   ─ button.is-loading      : 스피너 + 텍스트 변경(JS 가 textContent 교체)
+   ─ .skeleton-overlay      : 단건 모드 결과 패널 shimmer placeholder
+   ─ .progress-bar          : 폴더 모드 진행 막대 (determinate + indeterminate)
+   ═══════════════════════════════════════════════════════════════ */
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+button.is-loading {
+  cursor: wait;
+  opacity: 0.94;
+}
+button.is-loading::before {
+  content: "";
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  margin-right: 8px;
+  vertical-align: -2px;
+  animation: spin 0.8s linear infinite;
+}
+
+/* 단건 모드: Monaco editor 와 skeleton overlay 를 같은 박스에 겹쳐 두기 */
+.editor-stage {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  position: relative;
+}
+.editor-stage > .editor {
+  flex: 1;
+  min-height: 0;
+}
+
+.skeleton-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background: #fff;
+  border: 1px solid #cbd2d9;
+  border-radius: 6px;
+  padding: 22px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  animation: skelFadeIn 180ms ease-out;
+}
+.skeleton-overlay[hidden] { display: none; }
+
+.skel-line {
+  height: 14px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #e8eaed 25%, #f3f4f6 50%, #e8eaed 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s ease-in-out infinite;
+}
+
+@keyframes shimmer {
+  0%   { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+@keyframes skelFadeIn {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+/* 폴더 모드 진행 막대 (toolbar 바로 아래 4px 띠) */
+.progress-bar {
+  height: 4px;
+  background: #e4e7eb;
+  position: relative;
+  overflow: hidden;
+  transition: opacity 200ms ease-out;
+}
+.progress-bar[hidden] { display: none; }
+.progress-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #3e64ff, #5b7fff);
+  transition: width 180ms ease-out;
+}
+.progress-bar.indeterminate .progress-fill {
+  width: 35%;
+  background: linear-gradient(90deg, transparent 0%, #3e64ff 50%, transparent 100%);
+  animation: progressSlide 1.3s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  transition: none;
+}
+@keyframes progressSlide {
+  0%   { transform: translateX(-100%); }
+  100% { transform: translateX(330%); }
+}

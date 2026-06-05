@@ -43,7 +43,20 @@
           Aurora MySQL
           <span id="difficulty" class="badge" hidden></span>
         </div>
-        <div id="result" class="editor"></div>
+        <!-- editor-stage: Monaco 와 skeleton 오버레이를 같은 박스에 겹쳐 두기 위한 래퍼 -->
+        <div class="editor-stage">
+          <div id="result" class="editor"></div>
+          <!-- 변환 중에만 표시되는 shimmer placeholder. 로직 변경 아닌 비주얼 후크. -->
+          <div id="resultSkeleton" class="skeleton-overlay" hidden aria-hidden="true">
+            <div class="skel-line" style="width:88%"></div>
+            <div class="skel-line" style="width:62%"></div>
+            <div class="skel-line" style="width:80%"></div>
+            <div class="skel-line" style="width:45%"></div>
+            <div class="skel-line" style="width:72%"></div>
+            <div class="skel-line" style="width:55%"></div>
+            <div class="skel-line" style="width:90%"></div>
+          </div>
+        </div>
       </div>
     </main>
 
@@ -66,6 +79,12 @@
       <button id="batchDownloadBtn" disabled>ZIP 다운로드</button>
       <span id="batchStatus" class="status"></span>
     </section>
+
+    <!-- 변환 진행 표시 (로직 변경 아닌 비주얼 후크).
+         읽기 단계: 결정형(0→100%) · 서버 단계: 무결정형(좌→우 슬라이딩). -->
+    <div id="batchProgress" class="progress-bar" hidden role="progressbar" aria-label="변환 진행">
+      <div class="progress-fill"></div>
+    </div>
 
     <section id="batchSummary" class="batch-summary" hidden>
       <div class="summary-card total">  <div class="sum-label">총</div>     <div id="sumTotal"  class="sum-value">0</div></div>

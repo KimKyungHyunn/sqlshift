@@ -177,6 +177,52 @@ function registerHover(language) {
   });
 }
 
+// ═══════════════════════════════════════════════════════════════
+// 로딩 비주얼 헬퍼 — convert / runBatch / runExplain 의 라이프사이클 경계에서만 호출.
+// 알고리즘/응답 처리에는 일절 개입하지 않음 (textContent / class 토글만).
+// ═══════════════════════════════════════════════════════════════
+function setBtnLoading(btn, on, loadingText) {
+  if (!btn) return;
+  if (on) {
+    if (btn.dataset._origText === undefined) btn.dataset._origText = btn.textContent;
+    btn.textContent = loadingText || '처리 중...';
+    btn.classList.add('is-loading');
+  } else {
+    if (btn.dataset._origText !== undefined) {
+      btn.textContent = btn.dataset._origText;
+      delete btn.dataset._origText;
+    }
+    btn.classList.remove('is-loading');
+  }
+}
+
+const resultSkeletonEl = document.getElementById('resultSkeleton');
+function showResultSkeleton() { if (resultSkeletonEl) resultSkeletonEl.hidden = false; }
+function hideResultSkeleton() { if (resultSkeletonEl) resultSkeletonEl.hidden = true; }
+
+const batchProgressEl = document.getElementById('batchProgress');
+const batchProgressFill = batchProgressEl ? batchProgressEl.querySelector('.progress-fill') : null;
+function showBatchProgress() {
+  if (batchProgressEl) batchProgressEl.hidden = false;
+}
+function hideBatchProgress() {
+  if (!batchProgressEl) return;
+  batchProgressEl.hidden = true;
+  batchProgressEl.classList.remove('indeterminate');
+  if (batchProgressFill) batchProgressFill.style.width = '0%';
+}
+function setBatchProgressPercent(pct) {
+  if (!batchProgressEl || !batchProgressFill) return;
+  batchProgressEl.classList.remove('indeterminate');
+  const v = Math.max(0, Math.min(100, pct));
+  batchProgressFill.style.width = `${v}%`;
+}
+function setBatchProgressIndeterminate() {
+  if (!batchProgressEl || !batchProgressFill) return;
+  batchProgressEl.classList.add('indeterminate');
+  batchProgressFill.style.width = ''; // CSS 가 35% 로 잡고 슬라이딩 애니메이션
+}
+
 async function convert() {
   const source = sourceEditor.getValue();
   if (!source.trim()) {
@@ -191,6 +237,9 @@ async function convert() {
   clearHighlights();
   showDifficulty(null);
   showWarnings([]);
+  // 비주얼 후크 (로직 변경 없음): 버튼 스피너 + 우측 패널 shimmer
+  setBtnLoading(convertBtn, true, 'AI 변환 중...');
+  showResultSkeleton();
 
   try {
     const resp = await fetch('/api/convert', {
@@ -221,6 +270,9 @@ async function convert() {
     setStatus(`요청 실패: ${e.message}`);
   } finally {
     convertBtn.disabled = false;
+    // 비주얼 후크 해제
+    setBtnLoading(convertBtn, false);
+    hideResultSkeleton();
   }
 }
 
@@ -388,6 +440,10 @@ async function runBatch() {
   batchSummaryEl.hidden = true;
   batchFilterEl.hidden = true;
   renderBatchResults();
+  // 비주얼 후크: 버튼 스피너 + 진행 막대 (결정형 0%)
+  setBtnLoading(batchConvertBtn, true, '변환 중...');
+  showBatchProgress();
+  setBatchProgressPercent(0);
 
   // 1) 클라이언트에서 파일 본문 읽기 (진행 표시)
   setBatchStatus(`파일 읽는 중... 0/${selectedFiles.length}`);
@@ -403,10 +459,12 @@ async function runBatch() {
       payloadFiles.push({ filename, content: '' });
     }
     setBatchStatus(`파일 읽는 중... ${i + 1}/${selectedFiles.length}`);
+    setBatchProgressPercent(((i + 1) / selectedFiles.length) * 100);
   }
 
   // 2) 서버 호출 (서버는 concurrency 3 으로 직렬화)
   setBatchStatus(`서버 변환 중... (${payloadFiles.length}개, 잠시 걸립니다)`);
+  setBatchProgressIndeterminate(); // 서버 응답 시간은 알 수 없음 → 슬라이딩 띠
   try {
     const resp = await fetch('/api/convert-batch-upload', {
       method: 'POST',
@@ -417,6 +475,8 @@ async function runBatch() {
     if (!resp.ok) {
       setBatchStatus(`오류: ${data.error || resp.status}`);
       batchConvertBtn.disabled = false;
+      setBtnLoading(batchConvertBtn, false);
+      hideBatchProgress();
       return;
     }
     batchResults = data;
@@ -427,9 +487,13 @@ async function runBatch() {
     );
     batchConvertBtn.disabled = false;
     batchDownloadBtn.disabled = false;
+    setBtnLoading(batchConvertBtn, false);
+    hideBatchProgress();
   } catch (e) {
     setBatchStatus(`요청 실패: ${e.message}`);
     batchConvertBtn.disabled = false;
+    setBtnLoading(batchConvertBtn, false);
+    hideBatchProgress();
   }
 }
 
@@ -689,6 +753,8 @@ async function runExplain() {
   explainBtn.disabled = true;
   setExplainStatus('해석 중...');
   explainResultsEl.hidden = true;
+  // 비주얼 후크: 버튼 스피너 + 텍스트 "분석 중..."
+  setBtnLoading(explainBtn, true, '분석 중...');
 
   try {
     const resp = await fetch('/api/explain', {
@@ -708,6 +774,7 @@ async function runExplain() {
   } catch (e) {
     setExplainStatus(`요청 실패: ${e.message}`);
   } finally {
+    setBtnLoading(explainBtn, false);
     refreshExplainBtnState();
   }
 }
