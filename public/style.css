@@ -216,3 +216,154 @@ body {
 .empty-row td   { text-align: center; color: #9aa5b1; padding: 32px; }
 .warn-cell      { cursor: help; }
 .warn-cell.has-warn { color: #b45309; font-weight: 600; }
+
+/* ───────── EXPLAIN 해석 모드 ───────── */
+.explain-toolbar { gap: 10px; }
+#explainBtn { background: #2bb673; }
+#explainBtn:not(:disabled):hover { background: #239a61; }
+.btn-secondary {
+  background: #fff !important;
+  color: #1f2933 !important;
+  border: 1px solid #cbd2d9 !important;
+}
+.btn-secondary:not(:disabled):hover { background: #f4f6f8 !important; }
+
+.explain-body {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  padding: 12px 20px;
+  min-height: 0;
+}
+.explain-input-pane {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.explain-input {
+  flex: 1;
+  width: 100%;
+  margin-top: 6px;
+  padding: 12px;
+  border: 1px solid #cbd2d9;
+  border-radius: 6px;
+  background: #fff;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  resize: none;
+}
+.explain-input:focus {
+  outline: none;
+  border-color: #3e64ff;
+  box-shadow: 0 0 0 2px rgba(62, 100, 255, 0.15);
+}
+
+.explain-results {
+  overflow: auto;
+  background: #fff;
+  border: 1px solid #cbd2d9;
+  border-radius: 6px;
+  padding: 14px 16px;
+  min-height: 0;
+}
+.explain-block { margin-bottom: 18px; }
+.explain-block:last-child { margin-bottom: 0; }
+.explain-h {
+  margin: 0 0 8px 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: #1f2933;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+.explain-interpretation {
+  font-size: 13px;
+  line-height: 1.7;
+  color: #1f2933;
+  background: #f4f6f8;
+  padding: 10px 12px;
+  border-radius: 4px;
+  white-space: pre-wrap;
+}
+.explain-issues, .explain-suggestions {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.explain-issues li {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  gap: 8px;
+  align-items: start;
+  padding: 8px 10px;
+  border-left: 3px solid #cbd2d9;
+  background: #fafbfc;
+  margin-bottom: 6px;
+  border-radius: 0 4px 4px 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.explain-issues li.sev-high   { border-left-color: #e0294a; background: #fef2f2; }
+.explain-issues li.sev-medium { border-left-color: #f0a020; background: #fffbeb; }
+.explain-issues li.sev-low    { border-left-color: #9aa5b1; }
+
+.sev-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #fff;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  white-space: nowrap;
+}
+.sev-badge.high   { background: #e0294a; }
+.sev-badge.medium { background: #f0a020; }
+.sev-badge.low    { background: #9aa5b1; }
+
+.issue-table {
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 12px;
+  color: #4a5568;
+  background: #edf2f7;
+  padding: 1px 6px;
+  border-radius: 3px;
+  white-space: nowrap;
+}
+.issue-table:empty { display: none; }
+.issue-detail { color: #1f2933; }
+
+.explain-suggestions li {
+  padding: 6px 10px 6px 24px;
+  position: relative;
+  font-size: 13px;
+  line-height: 1.6;
+  border-bottom: 1px dashed #e4e7eb;
+}
+.explain-suggestions li:last-child { border-bottom: none; }
+.explain-suggestions li::before {
+  content: "→";
+  position: absolute;
+  left: 6px;
+  color: #3e64ff;
+  font-weight: 700;
+}
+
+.explain-empty {
+  color: #9aa5b1;
+  font-size: 13px;
+  font-style: italic;
+}
+
+.muted { color: #9aa5b1; font-weight: 400; font-size: 12px; }
+
+/* 좁은 화면에서 2단 그리드를 위/아래로 */
+@media (max-width: 900px) {
+  .explain-body {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(160px, 40%) 1fr;
+  }
+}

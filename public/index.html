@@ -14,8 +14,9 @@
     <h1>SQLShift</h1>
     <span class="subtitle">Oracle → Aurora MySQL 변환기</span>
     <div class="mode-toggle" role="tablist" aria-label="변환 모드">
-      <button id="modeSingle" class="mode-btn active" role="tab" aria-selected="true">단건</button>
-      <button id="modeBatch"  class="mode-btn"        role="tab" aria-selected="false">폴더 일괄</button>
+      <button id="modeSingle"  class="mode-btn active" role="tab" aria-selected="true">단건</button>
+      <button id="modeBatch"   class="mode-btn"        role="tab" aria-selected="false">폴더 일괄</button>
+      <button id="modeExplain" class="mode-btn"        role="tab" aria-selected="false">EXPLAIN 해석</button>
     </div>
   </header>
 
@@ -105,6 +106,47 @@
           <tr class="empty-row"><td colspan="4">아직 변환 결과가 없습니다.</td></tr>
         </tbody>
       </table>
+    </section>
+  </div>
+
+  <!-- ───────── EXPLAIN 해석 모드 ───────── -->
+  <div id="explainMode" class="mode-pane" hidden>
+    <section class="toolbar explain-toolbar">
+      <button id="explainBtn" disabled>해석</button>
+      <button id="explainSampleBtn" class="btn-secondary">샘플 채우기</button>
+      <button id="explainClearBtn" class="btn-secondary">지우기</button>
+      <span id="explainStatus" class="status"></span>
+    </section>
+
+    <section class="explain-body">
+      <div class="explain-input-pane">
+        <label class="panel-head" for="explainInput">
+          EXPLAIN 결과 붙여넣기 <span class="muted">(table / FORMAT=JSON / FORMAT=TREE 어떤 형식이든)</span>
+        </label>
+        <textarea
+          id="explainInput"
+          class="explain-input"
+          spellcheck="false"
+          placeholder="예) mysql CLI 의 EXPLAIN 결과를 그대로 붙여넣으세요.
+id | select_type | table | type | possible_keys | key  | rows   | Extra
+ 1 | SIMPLE      | emp   | ALL  | NULL          | NULL | 100000 | Using where"
+        ></textarea>
+      </div>
+
+      <div id="explainResults" class="explain-results" hidden>
+        <div class="explain-block">
+          <h3 class="explain-h">해석</h3>
+          <div id="explainInterpretation" class="explain-interpretation"></div>
+        </div>
+        <div class="explain-block">
+          <h3 class="explain-h">문제점 <span id="explainIssuesCount" class="muted"></span></h3>
+          <ul id="explainIssues" class="explain-issues"></ul>
+        </div>
+        <div class="explain-block">
+          <h3 class="explain-h">튜닝 제안 <span id="explainSuggestionsCount" class="muted"></span></h3>
+          <ul id="explainSuggestions" class="explain-suggestions"></ul>
+        </div>
+      </div>
     </section>
   </div>
 

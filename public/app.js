@@ -294,8 +294,10 @@ copyBtn.addEventListener('click', async () => {
 
 const modeSingleBtn = $('modeSingle');
 const modeBatchBtn = $('modeBatch');
+const modeExplainBtn = $('modeExplain');
 const singlePane = $('singleMode');
 const batchPane = $('batchMode');
+const explainPane = $('explainMode');
 
 const folderInput = $('folderInput');
 const batchFileCount = $('batchFileCount');
@@ -322,29 +324,28 @@ function isTargetFile(name) {
 // 모드 토글. 단건으로 복귀 시 Monaco 가 hidden → visible 로 가면서
 // layout 이 어긋날 수 있어 강제 재계산.
 function setMode(mode) {
+  const tabs = [
+    { btn: modeSingleBtn,  pane: singlePane,  key: 'single'  },
+    { btn: modeBatchBtn,   pane: batchPane,   key: 'batch'   },
+    { btn: modeExplainBtn, pane: explainPane, key: 'explain' },
+  ];
+  for (const t of tabs) {
+    const active = t.key === mode;
+    t.btn.classList.toggle('active', active);
+    t.btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    t.pane.hidden = !active;
+  }
+  // 단건 → Monaco layout 재계산 (display:none 해제 직후 사이즈 0 회피)
   if (mode === 'single') {
-    modeSingleBtn.classList.add('active');
-    modeSingleBtn.setAttribute('aria-selected', 'true');
-    modeBatchBtn.classList.remove('active');
-    modeBatchBtn.setAttribute('aria-selected', 'false');
-    singlePane.hidden = false;
-    batchPane.hidden = true;
-    // 다음 프레임에서 layout (display:none 해제 직후엔 사이즈가 0 이라 에디터가 안 보이는 케이스 회피)
     requestAnimationFrame(() => {
       if (sourceEditor) sourceEditor.layout();
       if (resultEditor) resultEditor.layout();
     });
-  } else {
-    modeBatchBtn.classList.add('active');
-    modeBatchBtn.setAttribute('aria-selected', 'true');
-    modeSingleBtn.classList.remove('active');
-    modeSingleBtn.setAttribute('aria-selected', 'false');
-    singlePane.hidden = true;
-    batchPane.hidden = false;
   }
 }
 modeSingleBtn.addEventListener('click', () => setMode('single'));
 modeBatchBtn.addEventListener('click', () => setMode('batch'));
+modeExplainBtn.addEventListener('click', () => setMode('explain'));
 
 // 폴더 선택 → .sql/.xml 만 필터해서 카운트 표시. 본문은 변환 시점에 읽음.
 folderInput.addEventListener('change', () => {
@@ -578,5 +579,144 @@ batchDownloadBtn.addEventListener('click', async () => {
     setBatchStatus(`ZIP 생성 실패: ${e.message}`);
   } finally {
     batchDownloadBtn.disabled = false;
+  }
+});
+
+// ═══════════════════════════════════════════════════════════════
+// EXPLAIN 해석 모드 (Step 8) — POST /api/explain 결과를 렌더링.
+// 기존 단건/폴더 모드와 완전 분리.
+// ═══════════════════════════════════════════════════════════════
+
+const explainInput = $('explainInput');
+const explainBtn = $('explainBtn');
+const explainSampleBtn = $('explainSampleBtn');
+const explainClearBtn = $('explainClearBtn');
+const explainStatusEl = $('explainStatus');
+const explainResultsEl = $('explainResults');
+const explainInterpretationEl = $('explainInterpretation');
+const explainIssuesEl = $('explainIssues');
+const explainIssuesCountEl = $('explainIssuesCount');
+const explainSuggestionsEl = $('explainSuggestions');
+const explainSuggestionsCountEl = $('explainSuggestionsCount');
+
+// 데모용 샘플 EXPLAIN (풀스캔 + filesort + 종속 서브쿼리 케이스)
+const EXPLAIN_SAMPLE = `id | select_type | table | type | possible_keys | key  | rows   | Extra
+ 1 | SIMPLE      | emp   | ALL  | NULL          | NULL | 100000 | Using where`;
+
+function setExplainStatus(msg) {
+  explainStatusEl.textContent = msg || '';
+}
+
+function refreshExplainBtnState() {
+  explainBtn.disabled = explainInput.value.trim() === '';
+}
+
+explainInput.addEventListener('input', refreshExplainBtnState);
+
+explainSampleBtn.addEventListener('click', () => {
+  explainInput.value = EXPLAIN_SAMPLE;
+  refreshExplainBtnState();
+  setExplainStatus('샘플 채움 — [해석] 클릭');
+  explainInput.focus();
+});
+
+explainClearBtn.addEventListener('click', () => {
+  explainInput.value = '';
+  explainResultsEl.hidden = true;
+  setExplainStatus('');
+  refreshExplainBtnState();
+});
+
+const SEV_ORDER = { high: 1, medium: 2, low: 3 };
+const SEV_LABEL = { high: 'HIGH', medium: 'MEDIUM', low: 'LOW' };
+
+function renderExplain(data) {
+  // 해석
+  if (data.interpretation && data.interpretation.trim()) {
+    explainInterpretationEl.textContent = data.interpretation;
+    explainInterpretationEl.classList.remove('explain-empty');
+  } else {
+    explainInterpretationEl.textContent = '(해석 없음)';
+    explainInterpretationEl.classList.add('explain-empty');
+  }
+
+  // 문제점 — high → medium → low 순으로 정렬
+  const issues = Array.isArray(data.issues) ? data.issues.slice() : [];
+  issues.sort((a, b) => (SEV_ORDER[a.severity] || 9) - (SEV_ORDER[b.severity] || 9));
+  explainIssuesCountEl.textContent = issues.length ? `(${issues.length}건)` : '';
+  if (issues.length === 0) {
+    explainIssuesEl.innerHTML =
+      '<li class="explain-empty" style="background:transparent;border-left:none;padding:6px 0;">감지된 문제점이 없습니다.</li>';
+  } else {
+    explainIssuesEl.innerHTML = issues
+      .map((it) => {
+        const sev = SEV_ORDER[it.severity] ? it.severity : 'low';
+        const label = SEV_LABEL[sev];
+        const typeStr = it.type ? `<span class="issue-table">${escapeHtml(it.type)}</span>` : '';
+        const tableStr = it.table
+          ? `<span class="issue-table">${escapeHtml(it.table)}</span>`
+          : '';
+        return (
+          `<li class="sev-${sev}">` +
+          `<span class="sev-badge ${sev}">${label}</span>` +
+          `<span>${typeStr}${tableStr ? ' ' + tableStr : ''}</span>` +
+          `<span class="issue-detail">${escapeHtml(it.detail || '')}</span>` +
+          `</li>`
+        );
+      })
+      .join('');
+  }
+
+  // 튜닝 제안
+  const sugs = Array.isArray(data.suggestions) ? data.suggestions : [];
+  explainSuggestionsCountEl.textContent = sugs.length ? `(${sugs.length}건)` : '';
+  if (sugs.length === 0) {
+    explainSuggestionsEl.innerHTML =
+      '<li class="explain-empty" style="border-bottom:none;padding-left:10px;">제안 없음.</li>';
+  } else {
+    explainSuggestionsEl.innerHTML = sugs
+      .map((s) => `<li>${escapeHtml(s)}</li>`)
+      .join('');
+  }
+
+  explainResultsEl.hidden = false;
+}
+
+async function runExplain() {
+  const plan = explainInput.value.trim();
+  if (!plan) return;
+
+  explainBtn.disabled = true;
+  setExplainStatus('해석 중...');
+  explainResultsEl.hidden = true;
+
+  try {
+    const resp = await fetch('/api/explain', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ plan }),
+    });
+    const data = await resp.json();
+    if (!resp.ok) {
+      setExplainStatus(`오류: ${data.error || resp.status}`);
+      return;
+    }
+    renderExplain(data);
+    const issueCount = Array.isArray(data.issues) ? data.issues.length : 0;
+    const sugCount = Array.isArray(data.suggestions) ? data.suggestions.length : 0;
+    setExplainStatus(`완료 — 문제점 ${issueCount}건 · 제안 ${sugCount}건`);
+  } catch (e) {
+    setExplainStatus(`요청 실패: ${e.message}`);
+  } finally {
+    refreshExplainBtnState();
+  }
+}
+
+explainBtn.addEventListener('click', runExplain);
+// Cmd/Ctrl + Enter 단축키
+explainInput.addEventListener('keydown', (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+    e.preventDefault();
+    if (!explainBtn.disabled) runExplain();
   }
 });
