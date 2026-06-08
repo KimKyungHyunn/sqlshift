@@ -689,6 +689,133 @@ body {
   }
 }
 
+/* ───────────────────────── 노하우 베이스 모드 (1단계 읽기 전용) ───────────────────────── */
+.knowhow-toolbar { gap: 12px; align-items: baseline; }
+.knowhow-title-group {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+}
+.knowhow-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.knowhow-subtitle {
+  font-size: 12px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.knowhow-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 20px 24px 24px;
+  background: var(--bg-page);
+  min-height: 0;
+}
+
+.knowhow-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-lg);
+  padding: 18px 22px 20px;
+  margin-bottom: 14px;
+  box-shadow: var(--shadow-xs);
+  transition: box-shadow var(--t-base), border-color var(--t-base);
+}
+.knowhow-card:hover {
+  box-shadow: var(--shadow-sm);
+  border-color: var(--border-default);
+}
+.knowhow-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.knowhow-card-num {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-inverse);
+  background: var(--nv-700);
+  padding: 3px 9px;
+  border-radius: var(--r-pill);
+  font-family: var(--font-mono);
+  letter-spacing: 0.02em;
+}
+.knowhow-card-name {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-primary);
+  letter-spacing: -0.01em;
+}
+
+.knowhow-field {
+  margin-bottom: 14px;
+}
+.knowhow-field:last-child { margin-bottom: 0; }
+.knowhow-field-label {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--nv-700);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  margin-bottom: 6px;
+}
+.knowhow-field-body {
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--text-primary);
+  white-space: pre-wrap;
+}
+/* 인라인 코드 (`...`) 강조 */
+.knowhow-field-body code {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  background: var(--g-100);
+  padding: 1px 6px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border-subtle);
+  color: var(--g-800);
+}
+/* 주의사항 필드만 살짝 강조 (경고 패널 톤) */
+.knowhow-field.cautions .knowhow-field-body {
+  background: var(--c-warn-bg);
+  border-left: 3px solid var(--c-warning);
+  padding: 10px 14px;
+  border-radius: 0 var(--r-md) var(--r-md) 0;
+}
+
+.knowhow-empty,
+.knowhow-error {
+  text-align: center;
+  color: var(--text-muted);
+  padding: 48px 24px;
+  font-style: italic;
+  font-size: 13px;
+}
+.knowhow-error {
+  color: var(--c-danger);
+  font-style: normal;
+}
+
+/* 카드 진입 stagger (기존 card-fade-in 키프레임 재사용) */
+#knowhowMode:not([hidden]) .knowhow-card {
+  animation: card-fade-in 320ms ease-out both;
+}
+#knowhowMode:not([hidden]) .knowhow-card:nth-child(1) { animation-delay: 0ms;   }
+#knowhowMode:not([hidden]) .knowhow-card:nth-child(2) { animation-delay: 60ms;  }
+#knowhowMode:not([hidden]) .knowhow-card:nth-child(3) { animation-delay: 120ms; }
+#knowhowMode:not([hidden]) .knowhow-card:nth-child(4) { animation-delay: 180ms; }
+#knowhowMode:not([hidden]) .knowhow-card:nth-child(n+5) { animation-delay: 240ms; }
+
 /* ═══════════════════════════════════════════════════════════════
    로딩 비주얼 — 색만 토큰화, 동작·키프레임 그대로
    ═══════════════════════════════════════════════════════════════ */

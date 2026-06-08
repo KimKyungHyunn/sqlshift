@@ -17,6 +17,7 @@
       <button id="modeSingle"  class="mode-btn active" role="tab" aria-selected="true">단건</button>
       <button id="modeBatch"   class="mode-btn"        role="tab" aria-selected="false">폴더 일괄</button>
       <button id="modeExplain" class="mode-btn"        role="tab" aria-selected="false">EXPLAIN 해석</button>
+      <button id="modeKnowhow" class="mode-btn"        role="tab" aria-selected="false">노하우 베이스</button>
     </div>
   </header>
 
@@ -178,6 +179,20 @@ id | select_type | table | type | possible_keys | key  | rows   | Extra
         </div>
       </div>
     </section>
+  </div>
+
+  <!-- ───────── 노하우 베이스 모드 (1단계: 읽기 전용 표시) ───────── -->
+  <div id="knowhowMode" class="mode-pane" hidden>
+    <section class="toolbar knowhow-toolbar">
+      <div class="knowhow-title-group">
+        <span class="knowhow-title">사내 노하우 베이스</span>
+        <span class="knowhow-subtitle">Claude 가 모를 수 있는 사내 컨벤션 · 특수 규칙 · 편집/주입은 다음 단계</span>
+      </div>
+      <span id="knowhowStatus" class="status"></span>
+    </section>
+    <div id="knowhowBody" class="knowhow-body">
+      <div class="knowhow-empty">노하우 베이스 불러오는 중…</div>
+    </div>
   </div>
 
   <!-- ───────── 폴더 모드: 파일별 좌우 비교 모달 (행 클릭 시 오픈) ───────── -->

@@ -545,9 +545,11 @@ copyBtn.addEventListener('click', async () => {
 const modeSingleBtn = $('modeSingle');
 const modeBatchBtn = $('modeBatch');
 const modeExplainBtn = $('modeExplain');
+const modeKnowhowBtn = $('modeKnowhow');
 const singlePane = $('singleMode');
 const batchPane = $('batchMode');
 const explainPane = $('explainMode');
+const knowhowPane = $('knowhowMode');
 
 const folderInput = $('folderInput');
 const batchFileCount = $('batchFileCount');
@@ -579,6 +581,7 @@ function setMode(mode) {
     { btn: modeSingleBtn,  pane: singlePane,  key: 'single'  },
     { btn: modeBatchBtn,   pane: batchPane,   key: 'batch'   },
     { btn: modeExplainBtn, pane: explainPane, key: 'explain' },
+    { btn: modeKnowhowBtn, pane: knowhowPane, key: 'knowhow' },
   ];
   for (const t of tabs) {
     const active = t.key === mode;
@@ -597,6 +600,11 @@ function setMode(mode) {
 modeSingleBtn.addEventListener('click', () => setMode('single'));
 modeBatchBtn.addEventListener('click', () => setMode('batch'));
 modeExplainBtn.addEventListener('click', () => setMode('explain'));
+modeKnowhowBtn.addEventListener('click', () => {
+  setMode('knowhow');
+  // 첫 진입 시에만 fetch (캐시). 데모 중 SKILL.md 수정 후 다시 보려면 새로고침.
+  if (!knowhowLoaded) loadKnowhow();
+});
 
 // 폴더 선택 → .sql/.xml 만 필터해서 카운트 표시. 본문은 변환 시점에 읽음.
 folderInput.addEventListener('change', () => {
@@ -1213,4 +1221,72 @@ if (batchResultsBody) {
     if (!file) return;
     openCompareModal(file, lastUploadedSources[filename]);
   });
+}
+
+// ═══════════════════════════════════════════════════════════════
+// 노하우 베이스 모드 (1단계: 읽기 전용 표시)
+// GET /api/skill 호출 → SKILL.md 파싱 결과 카드로 렌더.
+// 2단계에서 편집/추가/삭제, 3단계에서 변환 프롬프트 주입.
+// ═══════════════════════════════════════════════════════════════
+
+const knowhowBodyEl   = document.getElementById('knowhowBody');
+const knowhowStatusEl = document.getElementById('knowhowStatus');
+let knowhowLoaded = false;
+
+async function loadKnowhow() {
+  if (!knowhowBodyEl) return;
+  knowhowStatusEl.textContent = '불러오는 중…';
+  knowhowBodyEl.innerHTML = '<div class="knowhow-empty">노하우 베이스 불러오는 중…</div>';
+  try {
+    const resp = await fetch('/api/skill');
+    const data = await resp.json();
+    if (!resp.ok) {
+      knowhowStatusEl.textContent = `오류: ${data.error || resp.status}`;
+      knowhowBodyEl.innerHTML = `<div class="knowhow-error">${escapeHtml(data.error || '응답 오류')}</div>`;
+      return;
+    }
+    const rules = Array.isArray(data.rules) ? data.rules : [];
+    renderKnowhow(rules);
+    knowhowStatusEl.textContent = `${rules.length}개 규칙 · ${data.source || ''}`;
+    knowhowLoaded = true;
+  } catch (e) {
+    knowhowStatusEl.textContent = `요청 실패: ${e.message}`;
+    knowhowBodyEl.innerHTML = `<div class="knowhow-error">요청 실패: ${escapeHtml(e.message)}</div>`;
+  }
+}
+
+// 인라인 백틱 코드(`text`) → <code>text</code>. escapeHtml 이후에 적용해야 안전.
+function renderInlineCode(plainText) {
+  return escapeHtml(plainText).replace(/`([^`\n]+)`/g, '<code>$1</code>');
+}
+
+function knowhowField(label, body, kind) {
+  if (!body) return '';
+  return (
+    `<div class="knowhow-field ${kind}">` +
+    `<div class="knowhow-field-label">${escapeHtml(label)}</div>` +
+    `<div class="knowhow-field-body">${renderInlineCode(body)}</div>` +
+    `</div>`
+  );
+}
+
+function renderKnowhow(rules) {
+  if (rules.length === 0) {
+    knowhowBodyEl.innerHTML =
+      '<div class="knowhow-empty">등록된 규칙이 없습니다. server/skill/SKILL.md 에 작성하세요.</div>';
+    return;
+  }
+  knowhowBodyEl.innerHTML = rules
+    .map((r, i) =>
+      `<div class="knowhow-card">` +
+      `<div class="knowhow-card-head">` +
+      `<span class="knowhow-card-num">#${i + 1}</span>` +
+      `<span class="knowhow-card-name">${escapeHtml(r.name || '(이름 없음)')}</span>` +
+      `</div>` +
+      knowhowField('대상 패턴', r.pattern, 'pattern') +
+      knowhowField('변환 지침', r.guidance, 'guidance') +
+      knowhowField('주의사항', r.cautions, 'cautions') +
+      `</div>`
+    )
+    .join('');
 }

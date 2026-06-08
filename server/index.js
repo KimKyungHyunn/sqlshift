@@ -5,6 +5,7 @@ const express = require('express');
 const convertRoute = require('./routes/convert');
 const convertBatchRoute = require('./routes/convertBatch');
 const explainRoute = require('./routes/explain');
+const skillRoute = require('./routes/skill');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -36,6 +37,7 @@ app.get('/api/health', (req, res) => {
 app.use('/api', convertRoute);
 app.use('/api', convertBatchRoute);
 app.use('/api', explainRoute);
+app.use('/api', skillRoute);
 
 // 에러 응답은 항상 JSON (§11-5)
 app.use((err, req, res, next) => {
