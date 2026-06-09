@@ -1409,6 +1409,7 @@ const knowhowBodyEl     = document.getElementById('knowhowBody');
 const knowhowCardsEl    = document.getElementById('knowhowCards');
 const knowhowStatusEl   = document.getElementById('knowhowStatus');
 const knowhowAddBtn     = document.getElementById('knowhowAddBtn');
+const knowhowDownloadBtn= document.getElementById('knowhowDownloadBtn');
 // Form refs (2단계)
 const knowhowFormEl     = document.getElementById('knowhowForm');
 const knowhowFormTitle  = document.getElementById('knowhowFormTitle');
@@ -1599,6 +1600,53 @@ async function deleteKnowhow(idx, ruleName) {
 // ───────── Event wiring ─────────
 if (knowhowAddBtn) {
   knowhowAddBtn.addEventListener('click', () => openKnowhowForm('add'));
+}
+// 다운로드 — GET /api/skill/download 를 fetch → Blob 으로 받아 저장.
+// 검증 포함: 응답이 OK 가 아니거나 HTML(라우트 404 폴백 등)이면 저장하지 않고 에러만 표시
+// → 이전처럼 "download.html"(서버 HTML 응답)을 그대로 저장하는 사고 방지.
+if (knowhowDownloadBtn) {
+  knowhowDownloadBtn.addEventListener('click', async () => {
+    knowhowDownloadBtn.disabled = true;
+    knowhowStatusEl.textContent = 'SKILL.md 다운로드 중…';
+    try {
+      const resp = await fetch('/api/skill/download');
+      const ct = resp.headers.get('content-type') || '';
+
+      if (!resp.ok) {
+        let msg = `HTTP ${resp.status}`;
+        try { const j = await resp.json(); if (j && j.error) msg = j.error; } catch (_) {}
+        knowhowStatusEl.textContent = `다운로드 실패: ${msg}`;
+        return;
+      }
+      // 마크다운이 아니라 HTML 이 오면(라우트 미등록·폴백) 저장하지 않음
+      if (/text\/html/i.test(ct)) {
+        knowhowStatusEl.textContent =
+          '다운로드 실패: 서버가 파일 대신 HTML 을 반환했습니다. 서버를 재시작하세요.';
+        return;
+      }
+
+      const blob = await resp.blob();
+      // 파일명: 서버 Content-Disposition 우선, 없으면 기본값
+      let filename = 'sqlshift-knowhow.md';
+      const cd = resp.headers.get('content-disposition') || '';
+      const m = cd.match(/filename\*?=(?:UTF-8'')?"?([^";]+)"?/i);
+      if (m) { try { filename = decodeURIComponent(m[1]); } catch (_) { filename = m[1]; } }
+
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      knowhowStatusEl.textContent = `다운로드 완료 — ${filename}`;
+    } catch (e) {
+      knowhowStatusEl.textContent = `다운로드 실패: ${e.message}`;
+    } finally {
+      knowhowDownloadBtn.disabled = false;
+    }
+  });
 }
 if (knowhowFormSaveBtn)   knowhowFormSaveBtn.addEventListener('click', submitKnowhowForm);
 if (knowhowFormCancelBtn) knowhowFormCancelBtn.addEventListener('click', closeKnowhowForm);
