@@ -1141,6 +1141,164 @@ button.is-loading::before {
 }
 
 /* ═══════════════════════════════════════════════════════════════
+   변환 파이프라인 시각화 띠 (순수 표시 레이어 — 변환/색칠 로직과 무관)
+   toolbar 바로 아래 얇은 한 줄. idle 은 흐림, 변환 시 순차 점등 연출.
+   네이비/시안 = 현재 단계, 채운 네이비 = 완료. prefers-reduced-motion 은
+   하단 전역 @media 가 점등 펄스를 무력화 (JS 도 점등 시퀀스 자체를 건너뜀).
+   ═══════════════════════════════════════════════════════════════ */
+.pipeline-strip {
+  display: flex;
+  align-items: center;
+  padding: 14px 28px;            /* ~2배 — 발표 화면 존재감 */
+  background: var(--bg-tint);
+  border-bottom: 1px solid var(--border-subtle);
+  overflow-x: auto;
+  overflow-y: hidden;            /* 글로우/scale 가 세로로 잘리지 않게 */
+  scrollbar-width: none;         /* 띠 안에서 가로 스크롤 시 스크롤바 숨김 */
+}
+.pipeline-strip::-webkit-scrollbar { display: none; }
+.pipe-steps {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 4px 0;                /* 위아래 scale/글로우 여유 */
+  list-style: none;
+  white-space: nowrap;
+}
+.pipe-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border: 1.5px solid transparent;
+  border-radius: var(--r-pill);
+  color: var(--g-400);            /* idle: 흐린 색 — "이런 흐름" 상시 안내 */
+  background: transparent;
+  font-size: 15px;                /* 라벨 키움 */
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  transform: scale(1);
+  transition: color var(--t-base), background var(--t-base),
+              border-color var(--t-base), transform var(--t-base), box-shadow var(--t-base);
+}
+.pipe-ico { display: inline-flex; }
+.pipe-ico svg {
+  width: 20px;
+  height: 20px;
+  display: block;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.pipe-label { line-height: 1; }
+
+/* 완료 체크 (기본 숨김 → is-done 에서 pop) */
+.pipe-check {
+  display: none;
+  align-items: center;
+  margin-left: 2px;
+}
+.pipe-check-ico {
+  width: 18px;
+  height: 18px;
+  display: block;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;             /* 굵게 — 빔프로젝터에서 또렷 */
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* 단계 사이 화살표 연결 */
+.pipe-arrow {
+  display: inline-flex;
+  color: var(--g-300);
+  opacity: 0.8;
+  transition: color var(--t-base), opacity var(--t-base);
+}
+.pipe-arrow-ico {
+  width: 30px;
+  height: 18px;
+  display: block;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* 진행된 화살표: 네이비로 "흐르듯" 채워짐 */
+.pipe-arrow.is-flow {
+  color: var(--nv-600);
+  opacity: 1;
+}
+
+/* 지나간 단계: 채운 네이비 (완료) + 흰 텍스트/체크 — 명확하게 */
+.pipe-step.is-done {
+  color: var(--text-inverse);
+  background: var(--nv-700);
+  border-color: var(--nv-700);
+  box-shadow: var(--shadow-sm);
+}
+.pipe-step.is-done .pipe-check {
+  display: inline-flex;
+  animation: pipe-check-pop 360ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+@keyframes pipe-check-pop {
+  0%   { opacity: 0; transform: scale(0.2); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+/* 현재 단계: 배경 채움 + 시안 글로우 펄스 + 확대 — "지금 여기!" */
+.pipe-step.is-active {
+  color: var(--nv-700);
+  background: linear-gradient(180deg, #ffffff, var(--nv-100));
+  border-color: rgba(48, 156, 220, 0.75);
+  transform: scale(1.1);
+  z-index: 1;                     /* 글로우가 이웃 위로 */
+  animation: pipe-pulse 1.6s ease-in-out infinite;
+}
+/* 강도: 단건 우측 패널 네온펄스에 준하는 시안 글로우 (rgba(48,156,220)) */
+@keyframes pipe-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(48, 156, 220, 0.0);
+    border-color: rgba(48, 156, 220, 0.55);
+    transform: scale(1.06);
+  }
+  50% {
+    box-shadow:
+      0 0 26px 5px rgba(48, 156, 220, 0.6),
+      0 0 48px 9px rgba(48, 156, 220, 0.26);
+    border-color: rgba(150, 210, 245, 0.95);
+    transform: scale(1.12);
+  }
+}
+
+/* '+사용자 룰' 뱃지 (프롬프트 빌드 단계) — 토글 ON 시에만 표시 */
+.pipe-rule-badge {
+  display: none;
+  margin-left: 6px;
+  padding: 3px 10px;
+  border-radius: var(--r-pill);
+  background: var(--nv-700);
+  color: var(--text-inverse);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  line-height: 1.4;
+  box-shadow: 0 0 0 1px rgba(48, 156, 220, 0.4);
+}
+/* 현재/완료 단계 위에서 뱃지가 묻히지 않게 — 채워진 단계에선 밝은 시안 톤 */
+.pipe-step.is-done .pipe-rule-badge,
+.pipe-step.is-active .pipe-rule-badge {
+  background: #309cdc;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.5);
+}
+.pipeline-strip.rule-on .pipe-rule-badge { display: inline-flex; }
+
+/* ═══════════════════════════════════════════════════════════════
    변환 중 네온 펄스 (단건 모드 우측 패널 외곽)
    - .editor-stage.processing 클래스 토글로 ON/OFF
    - pseudo-element 라 Monaco 내부 렌더에 영향 없음

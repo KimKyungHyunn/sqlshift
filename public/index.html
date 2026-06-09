@@ -39,6 +39,10 @@
       <span id="status" class="status">에디터 로딩 중...</span>
     </section>
 
+    <!-- 변환 파이프라인 시각화 띠 (순수 표시 레이어 · app.js buildPipeline 이 6단계를 채움).
+         변환 로직/색칠과 무관 — toolbar 아래 얇은 한 줄, 변환 시 순차 점등 연출. -->
+    <div class="pipeline-strip" id="pipeSingle" aria-hidden="true"></div>
+
     <main class="panels">
       <div class="panel">
         <div class="panel-head">Oracle</div>
@@ -90,6 +94,9 @@
       </label>
       <span id="batchStatus" class="status"></span>
     </section>
+
+    <!-- 변환 파이프라인 시각화 띠 (단건 모드와 동일 · 순수 표시 레이어) -->
+    <div class="pipeline-strip" id="pipeBatch" aria-hidden="true"></div>
 
     <!-- 변환 진행 표시 (로직 변경 아닌 비주얼 후크).
          읽기 단계: 결정형(0→100%) · 서버 단계: 무결정형(좌→우 슬라이딩). -->

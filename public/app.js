@@ -414,6 +414,158 @@ function setBatchProgressIndeterminate() {
   batchProgressFill.style.width = ''; // CSS 가 35% 로 잡고 슬라이딩 애니메이션
 }
 
+// ═══════════════════════════════════════════════════════════════
+// 변환 파이프라인 시각화 띠 (순수 표시 레이어 — 변환 로직/Provider/색칠과 무관).
+// 입력 → 서버 → 프롬프트 빌드 → Claude AI → 파싱 → 결과 6단계를 toolbar 아래 한 줄로.
+// 평소 idle(흐림). 변환 시 0→1→2 순차 점등 후 Claude AI(3)에서 "실제 응답 도착(gate)"
+// 까지 머무름 → 응답 오면 파싱(4)→결과(5) 마저 점등하고 완료. 실시간이 아닌 연출.
+// prefers-reduced-motion 이면 점등 없이 단계 표시만.
+// ═══════════════════════════════════════════════════════════════
+const PIPE_LABELS = ['입력', '서버', '프롬프트 빌드', 'Claude AI', '파싱', '결과'];
+const PIPE_RULE_INDEX = 2; // '+사용자 룰' 뱃지가 붙는 단계 (프롬프트 빌드)
+const PIPE_ICONS = [
+  // 입력 (문서)
+  '<svg viewBox="0 0 16 16"><path d="M4 2h6l3.5 3.5V13a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1z"/><path d="M10 2v3.5h3.5"/></svg>',
+  // 서버 (랙 2단)
+  '<svg viewBox="0 0 16 16"><rect x="2.5" y="3" width="11" height="4.2" rx="1"/><rect x="2.5" y="8.8" width="11" height="4.2" rx="1"/><path d="M5 5.1h.01M5 10.9h.01"/></svg>',
+  // 프롬프트 빌드 (코드 브래킷)
+  '<svg viewBox="0 0 16 16"><path d="M6.2 3C4.7 3 5 5.3 4.5 6.6 4.2 7.5 3 8 3 8s1.2.5 1.5 1.4C5 10.7 4.7 13 6.2 13"/><path d="M9.8 3c1.5 0 1.2 2.3 1.7 3.6.3.9 1.5 1.4 1.5 1.4s-1.2.5-1.5 1.4C11 10.7 11.3 13 9.8 13"/></svg>',
+  // Claude AI (스파클)
+  '<svg viewBox="0 0 16 16"><path d="M8 1.6l1.5 4.3 4.3 1.5-4.3 1.5L8 13.2l-1.5-4.3L2.2 7.4l4.3-1.5z"/></svg>',
+  // 파싱 (구조화 리스트)
+  '<svg viewBox="0 0 16 16"><path d="M6 4.2h7.5M6 8h7.5M6 11.8h7.5"/><path d="M2.8 4.2h.01M2.8 8h.01M2.8 11.8h.01"/></svg>',
+  // 결과 (체크 원)
+  '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M5.3 8.2l1.9 1.9 3.5-4"/></svg>',
+];
+
+// 완료 단계에 또렷하게 보일 체크 마크 (굵은 stroke — 빔프로젝터 가독성)
+const PIPE_CHECK_SVG =
+  '<svg viewBox="0 0 16 16" class="pipe-check-ico"><path d="M3.5 8.4l3 3 6-6.8"/></svg>';
+
+// host 엘리먼트에 6단계 + 5개 화살표 DOM 을 만들어 채운다.
+// { steps: <li>[], arrows: <li>[] } 반환 (arrows[j] = step j ↔ step j+1 사이).
+function buildPipeline(host) {
+  if (!host) return null;
+  host.innerHTML = '';
+  const ol = document.createElement('ol');
+  ol.className = 'pipe-steps';
+  const stepEls = [];
+  const arrowEls = [];
+  PIPE_LABELS.forEach((label, i) => {
+    if (i > 0) {
+      const arrow = document.createElement('li');
+      arrow.className = 'pipe-arrow';
+      arrow.setAttribute('aria-hidden', 'true');
+      arrow.innerHTML =
+        '<svg viewBox="0 0 28 16" class="pipe-arrow-ico"><path d="M2 8h20M18 4l5 4-5 4"/></svg>';
+      ol.appendChild(arrow);
+      arrowEls.push(arrow);
+    }
+    const li = document.createElement('li');
+    li.className = 'pipe-step';
+    li.dataset.step = String(i);
+    li.innerHTML =
+      `<span class="pipe-ico">${PIPE_ICONS[i]}</span>` +
+      `<span class="pipe-label">${label}</span>` +
+      (i === PIPE_RULE_INDEX ? '<span class="pipe-rule-badge">+사용자 룰</span>' : '') +
+      `<span class="pipe-check" aria-hidden="true">${PIPE_CHECK_SVG}</span>`;
+    ol.appendChild(li);
+    stepEls.push(li);
+  });
+  host.appendChild(ol);
+  return { steps: stepEls, arrows: arrowEls };
+}
+
+// 점등 연출 컨트롤러. begin() 시작, responded() 로 응답 도착 신호, abort() 로 즉시 idle.
+function makePipeline(host) {
+  const built = buildPipeline(host);
+  const noop = { begin() {}, responded() {}, abort() {}, setRule() {} };
+  if (!built) return noop;
+  const { steps, arrows } = built;
+
+  let runId = 0;        // 새 begin/abort 마다 증가 → 이전 비동기 시퀀스 무효화
+  let gateResolve = null; // 응답 도착 시 resolve 되는 게이트
+
+  const sleep = (ms, id) =>
+    new Promise((r) => setTimeout(() => r(id === runId), ms)); // 유효한 run 이면 true
+  const clearAll = () => {
+    steps.forEach((s) => s.classList.remove('is-active', 'is-done'));
+    arrows.forEach((a) => a.classList.remove('is-flow'));
+  };
+  // 현재 단계 i 까지 도달 → 그 앞의 화살표(0..i-1)를 네이비로 "흐르게"
+  const flowArrowsTo = (i) =>
+    arrows.forEach((a, j) => a.classList.toggle('is-flow', j < i));
+  const mark = (i, cls) => {
+    const s = steps[i];
+    if (!s) return;
+    s.classList.remove('is-active', 'is-done');
+    if (cls) s.classList.add(cls);
+    if (cls === 'is-active') flowArrowsTo(i);
+  };
+
+  async function begin() {
+    const id = ++runId;
+    clearAll();
+    const gate = new Promise((res) => { gateResolve = res; });
+
+    if (prefersReducedMotion()) return; // 점등 없이 단계 표시만
+
+    // 0→1→2 순차 점등 (각 단계 done 으로 넘기며 진행)
+    for (let i = 0; i <= 2; i++) {
+      if (id !== runId) return;
+      if (i > 0) mark(i - 1, 'is-done');
+      mark(i, 'is-active');
+      if (!(await sleep(i === 2 ? 480 : 400, id))) return;
+    }
+    if (id !== runId) return;
+    mark(2, 'is-done');
+    mark(3, 'is-active'); // Claude AI — 가장 오래 머무는 단계
+
+    // 실제 응답 도착(gate) 또는 최소 체류 700ms 중 더 늦은 쪽까지 대기.
+    // (응답이 빨라도 Claude 단계가 최소한 보이고, 늦으면 그만큼 더 머무름)
+    await Promise.all([gate, sleep(700, id)]);
+    if (id !== runId) return;
+
+    mark(3, 'is-done');
+    mark(4, 'is-active'); // 파싱
+    if (!(await sleep(420, id))) return;
+    mark(4, 'is-done');
+    mark(5, 'is-active'); // 결과
+    if (!(await sleep(420, id))) return;
+    mark(5, 'is-done');
+    // 완료 상태(전 단계 체크)를 그대로 유지 — idle 복귀 안 함.
+    // 초기화는 다음 begin() 의 clearAll() 또는 실패 시 abort() 에서만.
+  }
+
+  function responded() {
+    if (gateResolve) { gateResolve(); gateResolve = null; }
+  }
+  function abort() {
+    runId++; // 진행 중 시퀀스 무효화
+    if (gateResolve) { gateResolve(); gateResolve = null; }
+    clearAll();
+  }
+  // '+사용자 룰' 뱃지 표시 토글 (host 에 rule-on 클래스)
+  function setRule(on) { host.classList.toggle('rule-on', !!on); }
+
+  return { begin, responded, abort, setRule };
+}
+
+const singlePipe = makePipeline(document.getElementById('pipeSingle'));
+const batchPipe = makePipeline(document.getElementById('pipeBatch'));
+
+// 사용자 룰 토글 ↔ 파이프라인 '+사용자 룰' 뱃지 동기화 (초기 상태 + 변경 시)
+function syncSinglePipeRule() {
+  singlePipe.setRule(!!(singleSkillToggle && singleSkillToggle.checked));
+}
+function syncBatchPipeRule() {
+  batchPipe.setRule(!!(batchSkillToggle && batchSkillToggle.checked));
+}
+if (singleSkillToggle) singleSkillToggle.addEventListener('change', syncSinglePipeRule);
+if (batchSkillToggle) batchSkillToggle.addEventListener('change', syncBatchPipeRule);
+syncSinglePipeRule();
+syncBatchPipeRule();
+
 
 async function convert() {
   const source = sourceEditor.getValue();
@@ -433,6 +585,9 @@ async function convert() {
   setBtnLoading(convertBtn, true, 'AI 변환 중...');
   showResultSkeleton();
   setEditorPulse(true);
+  // 파이프라인 띠 점등 연출 시작 (표시 레이어 — fetch 와 독립적으로 진행)
+  syncSinglePipeRule();
+  singlePipe.begin();
 
   try {
     const resp = await fetch('/api/convert', {
@@ -447,9 +602,13 @@ async function convert() {
     const data = await resp.json();
 
     if (!resp.ok) {
+      singlePipe.abort(); // 실패 → 띠 idle 복귀
       setStatus(`오류: ${data.error || resp.status}`);
       return;
     }
+
+    // 실제 응답 도착 → 파이프라인의 남은 단계(파싱→결과)를 마저 점등
+    singlePipe.responded();
 
     // 결과 표시 파이프라인 (비주얼 5단계):
     //   skeleton OFF → 타이핑 연출(typeOutTo) → applyHighlights (색칠 로직 그대로) → 하이라이트 fade-in
@@ -470,6 +629,7 @@ async function convert() {
     triggerHighlightFadeIn();
     setStatus(`완료 (변경 ${currentMappings.length}건)`);
   } catch (e) {
+    singlePipe.abort(); // 네트워크/예외 → 띠 idle 복귀
     setStatus(`요청 실패: ${e.message}`);
   } finally {
     convertBtn.disabled = false;
@@ -657,6 +817,9 @@ async function runBatch() {
   setBtnLoading(batchConvertBtn, true, '변환 중...');
   showBatchProgress();
   setBatchProgressPercent(0);
+  // 파이프라인 띠 점등 연출 시작 (진행 막대와 별개의 표시 레이어)
+  syncBatchPipeRule();
+  batchPipe.begin();
 
   // 1) 클라이언트에서 파일 본문 읽기 (진행 표시) + 모달 비교용으로 원본 보관
   setBatchStatus(`파일 읽는 중... 0/${selectedFiles.length}`);
@@ -692,12 +855,15 @@ async function runBatch() {
     });
     const data = await resp.json();
     if (!resp.ok) {
+      batchPipe.abort(); // 실패 → 띠 idle 복귀
       setBatchStatus(`오류: ${data.error || resp.status}`);
       batchConvertBtn.disabled = false;
       setBtnLoading(batchConvertBtn, false);
       hideBatchProgress();
       return;
     }
+    // 실제 응답 도착 → 남은 단계(파싱→결과) 마저 점등
+    batchPipe.responded();
     batchResults = data;
     renderBatchResults();
     setBatchStatus(
@@ -709,6 +875,7 @@ async function runBatch() {
     setBtnLoading(batchConvertBtn, false);
     hideBatchProgress();
   } catch (e) {
+    batchPipe.abort(); // 네트워크/예외 → 띠 idle 복귀
     setBatchStatus(`요청 실패: ${e.message}`);
     batchConvertBtn.disabled = false;
     setBtnLoading(batchConvertBtn, false);

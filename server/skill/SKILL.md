@@ -7,87 +7,54 @@
 
 ---
 
-## NUMBER(1) 은 BOOLEAN 컬럼 컨벤션
+## 문자열 결합(||) → CONCAT 시 NULL 처리 차이
 
 **대상 패턴**
-`NUMBER(1)` 컬럼 정의. 특히 컬럼명이 `IS_`, `USE_`, `YN_`, `FLAG_` 접두사이거나
-`_YN`, `_FLAG` 접미사인 경우 100% BOOLEAN 으로 간주.
+Oracle 문자열 결합 연산자 `||` 를 MySQL `CONCAT()` 으로 변환하는 모든 경우. 특히 결합 대상 컬럼에 NULL 이 들어갈 수 있는 경우.
 
 **변환 지침**
-`TINYINT(1) NOT NULL DEFAULT 0` 으로 변환하고, 컬럼 주석에
-`COMMENT 'BOOLEAN (legacy NUMBER(1))'` 추가.
-가능하면 `CHECK (column IN (0, 1))` 제약도 함께 생성.
+`a || b` 를 `CONCAT(a, b)` 로 단순 변환하지 말고, NULL 가능성이 있으면 `CONCAT_WS('', a, b)` 또는 각 인자를 `IFNULL(a, '')` 로 감싸서 변환한다. Oracle은 NULL을 빈 문자열로 취급하지만 MySQL CONCAT은 인자 중 하나라도 NULL이면 전체가 NULL이 되기 때문.
 
 **주의사항**
-일부 레거시 테이블에는 1/0 외 값(2, 9, NULL)이 들어 있을 수 있음.
-마이그레이션 전 반드시 `SELECT DISTINCT col, COUNT(*) FROM t GROUP BY col`
-로 값 분포 사전 검사할 것. 2 이상 값이 있으면 비즈니스 의미를 데이터팀과 확인.
+Oracle: `'A' || NULL` → `'A'` (NULL 무시). MySQL: `CONCAT('A', NULL)` → `NULL` (전체 NULL). 이 차이로 화면에 값이 안 보이거나 데이터가 누락된 것처럼 보일 수 있음. 결합 컬럼에 NULL이 섞이는 테이블이면 반드시 IFNULL/CONCAT_WS 처리 확인할 것.
 
 ---
 
-## TB_LEGACY_ 접두사 테이블
+## 날짜 포맷 토큰 변환 (Oracle ↔ MySQL 형식 문자열)
 
 **대상 패턴**
-테이블명이 `TB_LEGACY_` 로 시작하는 모든 객체 (예: `TB_LEGACY_CUST_OLD`).
+TO_CHAR(date, 'YYYY-MM-DD'), TO_DATE(str, 'YYYYMMDD') 등 Oracle 날짜 포맷 마스크.
 
 **변환 지침**
-자동 변환 결과를 그대로 운영 적용 금지. 변환 결과에 `-- ⚠ REVIEW: legacy table`
-주석을 상단에 삽입하고, 변환 후 DDL 을 데이터 모델링팀에 검토 요청.
+DATE_FORMAT/STR_TO_DATE로 바꿀 때 포맷 토큰을 MySQL 식으로 반드시 치환. Oracle 'YYYY'→MySQL '%Y', 'MM'→'%m', 'DD'→'%d', 'HH24'→'%H', 'MI'→'%i', 'SS'→'%s'. 토큰 안 바꾸고 그대로 두면 결과 문자열이 깨짐.
 
 **주의사항**
-이 접두사가 붙은 테이블은 2018년 이전 데이터 모델로, 일부 컬럼이 무의미한
-magic number (`STATUS = 99` = 삭제됨 등) 를 사용 중. 비즈니스 룰이 컬럼 메타데이터에
-드러나지 않으므로 단순 변환만으로는 데이터 정합성을 보장할 수 없음.
+Oracle 'MM'(월)과 'MI'(분)를 MySQL이 구분 못 해 혼동하기 쉬움. 특히 'HH24:MI:SS'를 잘못 바꾸면 분 자리에 월이 출력됨. 변환 후 실제 출력값 샘플 확인 필수.
 
 ---
 
-## SQ_ 시퀀스 → AUTO_INCREMENT 매핑
+## 빈 문자열과 NULL
 
 **대상 패턴**
-`SQ_` 접두사 Oracle 시퀀스 사용 (`SQ_CUST_ID.NEXTVAL`,
-`<selectKey>` 안의 `SELECT SQ_*.NEXTVAL FROM DUAL`).
+WHERE col IS NULL, col = '', NVL(col, ...) 등 빈 문자열/NULL 비교 로직.
 
 **변환 지침**
-원칙은 `AUTO_INCREMENT` 컬럼으로 대체 후 `LAST_INSERT_ID()` 패턴.
-MyBatis `<selectKey>` 는 `keyProperty` 그대로 두고 statement 만
-`SELECT LAST_INSERT_ID()` 로 변경.
+Oracle은 ''를 NULL과 동일 취급하지만 MySQL은 ''와 NULL을 다르게 봄. 'col IS NULL' 조건을 옮길 때 빈 문자열도 잡아야 하면 (col IS NULL OR col = '')로 확장 검토.
 
 **주의사항**
-사용자 표준 ID 발급 규칙(`yyyyMMdd + 6자리 일련번호`, 예: `20260608000123`) 을
-따르는 컬럼은 `AUTO_INCREMENT` 로 대체 불가. 이 경우 별도 ID 발급 테이블
-(`TB_ID_SEQUENCE`) + 트랜잭션 락 패턴으로 재설계 필요.
-시퀀스가 다른 테이블 간 공유되는 경우(주문/배송 ID 공유 등)도 AUTO_INCREMENT 부적합.
+Oracle에서 빈 문자열로 INSERT된 값이 MySQL에선 ''로 저장돼 'IS NULL' 조건에 안 걸림. 마이그레이션 후 NULL 조건 쿼리가 누락 건을 놓칠 수 있음.
 
 ---
 
-## HISTORY 테이블 ENDDT 9999-12-31
+## ROWNUM → LIMIT 시 정렬 보장 차이
 
 **대상 패턴**
-이름이 `_HIST`, `_HISTORY`, `_LOG` 로 끝나는 이력 테이블의 `ENDDT`, `END_DT`,
-`EXPIRE_DT` 컬럼.
+WHERE ROWNUM <= N (ORDER BY 없이 상위 N건 선택).
 
 **변환 지침**
-값 `TO_DATE('99991231','YYYYMMDD')` 또는 `DATE '9999-12-31'` 은 그대로
-MySQL `'9999-12-31'` 로 변환 (현재 유효 row 의 sentinel value).
-이력 조회 패턴 (`WHERE ENDDT >= SYSDATE`) 는 `WHERE ENDDT >= CURDATE()` 로.
+ROWNUM <= N을 LIMIT N으로 바꾸되, 원본에 ORDER BY가 없으면 "어떤 N건이 나올지 비결정적"임을 경고. 특정 순서의 상위 N건이 필요하면 ORDER BY 추가 검토.
 
 **주의사항**
-일부 마이그레이션 도구(특히 DMS 구버전) 가 9999년 DATETIME 을 거부하거나
-'0000-00-00' 으로 변환하는 사례 있음. 마이그레이션 후 반드시
-`SELECT COUNT(*) FROM t WHERE ENDDT = '9999-12-31'` 로 보존 확인.
-`sql_mode` 에 `NO_ZERO_DATE` 가 설정되어 있으면 INSERT 시 에러 가능.
-
----
-
-## 공통코드 컬럼 코멘트 자동 부착
-
-**대상 패턴**
-컬럼명이 `_CD` 또는 `_CODE` 로 끝나는 모든 컬럼. 사용자 환경에서는 공통코드 테이블 `TB_COM_CODE` 를 참조하는 코드성 컬럼 규칙임.
-
-**변환 지침**
-해당 컬럼 변환 시 COMMENT '공통코드(TB_COM_CODE 참조)' 를 컬럼 정의에 자동으로 추가한다. 데이터 타입은 기존 변환 규칙을 따르되, 코멘트만 덧붙인다.
-
-**주의사항**
-일부 레거시 컬럼은 `_CD` 로 끝나도 공통코드가 아닌 경우가 있음(예: PROD_CD 가 자체 채번). 변환 후 실제 TB_COM_CODE 매핑 존재 여부를 데이터팀과 확인할 것.
+Oracle ROWNUM은 정렬 전 행에 매겨지고 MySQL LIMIT도 ORDER BY 없으면 순서 미보장. 둘 다 비결정적이지만 실제 반환 행이 서로 달라 "같은 쿼리인데 결과가 다르다"는 혼란 발생.
 
 ---
