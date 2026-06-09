@@ -11,6 +11,8 @@ const difficultyEl = $('difficulty');
 const warningsBox = $('warningsBox');
 const warningsEl = $('warnings');
 const hlStyleEl = $('hl-styles');
+const singleSkillToggle = $('singleSkillToggle'); // 3단계 사용자 룰 토글 (단건)
+const batchSkillToggle  = $('batchSkillToggle');  // 3단계 사용자 룰 토글 (폴더)
 
 const LINE_FALLBACK_THRESHOLD = 20; // mapping이 이보다 많으면 라인 단위 폴백
 
@@ -436,7 +438,11 @@ async function convert() {
     const resp = await fetch('/api/convert', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ source, type: typeEl.value }),
+      body: JSON.stringify({
+        source,
+        type: typeEl.value,
+        applySkill: !!(singleSkillToggle && singleSkillToggle.checked), // 3단계 사용자 룰 토글
+      }),
     });
     const data = await resp.json();
 
@@ -679,7 +685,10 @@ async function runBatch() {
     const resp = await fetch('/api/convert-batch-upload', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ files: payloadFiles }),
+      body: JSON.stringify({
+        files: payloadFiles,
+        applySkill: !!(batchSkillToggle && batchSkillToggle.checked), // 3단계 사용자 룰 토글
+      }),
     });
     const data = await resp.json();
     if (!resp.ok) {
@@ -1229,30 +1238,50 @@ if (batchResultsBody) {
 // 2단계에서 편집/추가/삭제, 3단계에서 변환 프롬프트 주입.
 // ═══════════════════════════════════════════════════════════════
 
-const knowhowBodyEl   = document.getElementById('knowhowBody');
-const knowhowStatusEl = document.getElementById('knowhowStatus');
+const knowhowBodyEl     = document.getElementById('knowhowBody');
+const knowhowCardsEl    = document.getElementById('knowhowCards');
+const knowhowStatusEl   = document.getElementById('knowhowStatus');
+const knowhowAddBtn     = document.getElementById('knowhowAddBtn');
+// Form refs (2단계)
+const knowhowFormEl     = document.getElementById('knowhowForm');
+const knowhowFormTitle  = document.getElementById('knowhowFormTitle');
+const knowhowFormName   = document.getElementById('knowhowFormName');
+const knowhowFormPattern= document.getElementById('knowhowFormPattern');
+const knowhowFormGuidance=document.getElementById('knowhowFormGuidance');
+const knowhowFormCautions=document.getElementById('knowhowFormCautions');
+const knowhowFormStatus = document.getElementById('knowhowFormStatus');
+const knowhowFormSaveBtn= document.getElementById('knowhowFormSave');
+const knowhowFormCancelBtn=document.getElementById('knowhowFormCancel');
+const knowhowFormCloseBtn=document.getElementById('knowhowFormClose');
+
 let knowhowLoaded = false;
+let knowhowRules = [];          // 마지막으로 받은 규칙 목록 (수정 시 폼에 채우기 위해)
+let knowhowFormMode = null;     // null | 'add' | { mode: 'edit', index: N }
 
 async function loadKnowhow() {
   if (!knowhowBodyEl) return;
   knowhowStatusEl.textContent = '불러오는 중…';
-  knowhowBodyEl.innerHTML = '<div class="knowhow-empty">노하우 베이스 불러오는 중…</div>';
+  knowhowCardsEl.innerHTML = '<div class="knowhow-empty">노하우 베이스 불러오는 중…</div>';
   try {
     const resp = await fetch('/api/skill');
     const data = await resp.json();
     if (!resp.ok) {
       knowhowStatusEl.textContent = `오류: ${data.error || resp.status}`;
-      knowhowBodyEl.innerHTML = `<div class="knowhow-error">${escapeHtml(data.error || '응답 오류')}</div>`;
+      knowhowCardsEl.innerHTML = `<div class="knowhow-error">${escapeHtml(data.error || '응답 오류')}</div>`;
       return;
     }
-    const rules = Array.isArray(data.rules) ? data.rules : [];
-    renderKnowhow(rules);
-    knowhowStatusEl.textContent = `${rules.length}개 규칙 · ${data.source || ''}`;
+    applyKnowhowData(data);
     knowhowLoaded = true;
   } catch (e) {
     knowhowStatusEl.textContent = `요청 실패: ${e.message}`;
-    knowhowBodyEl.innerHTML = `<div class="knowhow-error">요청 실패: ${escapeHtml(e.message)}</div>`;
+    knowhowCardsEl.innerHTML = `<div class="knowhow-error">요청 실패: ${escapeHtml(e.message)}</div>`;
   }
+}
+
+function applyKnowhowData(data) {
+  knowhowRules = Array.isArray(data.rules) ? data.rules : [];
+  renderKnowhow(knowhowRules);
+  knowhowStatusEl.textContent = `${knowhowRules.length}개 규칙 · ${data.source || ''}`;
 }
 
 // 인라인 백틱 코드(`text`) → <code>text</code>. escapeHtml 이후에 적용해야 안전.
@@ -1272,16 +1301,20 @@ function knowhowField(label, body, kind) {
 
 function renderKnowhow(rules) {
   if (rules.length === 0) {
-    knowhowBodyEl.innerHTML =
-      '<div class="knowhow-empty">등록된 규칙이 없습니다. server/skill/SKILL.md 에 작성하세요.</div>';
+    knowhowCardsEl.innerHTML =
+      '<div class="knowhow-empty">등록된 규칙이 없습니다. 상단 "+ 규칙 추가" 로 첫 규칙을 만들어 보세요.</div>';
     return;
   }
-  knowhowBodyEl.innerHTML = rules
+  knowhowCardsEl.innerHTML = rules
     .map((r, i) =>
-      `<div class="knowhow-card">` +
+      `<div class="knowhow-card" data-index="${i}">` +
       `<div class="knowhow-card-head">` +
       `<span class="knowhow-card-num">#${i + 1}</span>` +
       `<span class="knowhow-card-name">${escapeHtml(r.name || '(이름 없음)')}</span>` +
+      `<div class="knowhow-card-actions">` +
+      `<button type="button" class="knowhow-edit-btn"   data-index="${i}">수정</button>` +
+      `<button type="button" class="knowhow-delete-btn" data-index="${i}">삭제</button>` +
+      `</div>` +
       `</div>` +
       knowhowField('대상 패턴', r.pattern, 'pattern') +
       knowhowField('변환 지침', r.guidance, 'guidance') +
@@ -1289,4 +1322,137 @@ function renderKnowhow(rules) {
       `</div>`
     )
     .join('');
+}
+
+// ───────── 폼 열기/닫기/저장 ─────────
+
+function openKnowhowForm(mode, prefill) {
+  knowhowFormMode = mode;
+  if (mode === 'add') {
+    knowhowFormTitle.textContent = '새 규칙 추가';
+    knowhowFormName.value     = '';
+    knowhowFormPattern.value  = '';
+    knowhowFormGuidance.value = '';
+    knowhowFormCautions.value = '';
+  } else {
+    knowhowFormTitle.textContent = `규칙 수정: ${prefill.name}`;
+    knowhowFormName.value     = prefill.name || '';
+    knowhowFormPattern.value  = prefill.pattern || '';
+    knowhowFormGuidance.value = prefill.guidance || '';
+    knowhowFormCautions.value = prefill.cautions || '';
+  }
+  knowhowFormStatus.textContent = '';
+  knowhowFormStatus.className = 'knowhow-form-status';
+  knowhowFormSaveBtn.disabled = false;
+  knowhowFormEl.hidden = false;
+  // 폼이 시야에 들어오도록 (body 가 스크롤될 때)
+  knowhowFormEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  knowhowFormName.focus();
+}
+
+function closeKnowhowForm() {
+  knowhowFormMode = null;
+  knowhowFormEl.hidden = true;
+}
+
+function setFormStatus(msg, kind) {
+  knowhowFormStatus.textContent = msg || '';
+  knowhowFormStatus.className = 'knowhow-form-status' + (kind ? ' ' + kind : '');
+}
+
+async function submitKnowhowForm() {
+  if (!knowhowFormMode) return;
+  const rule = {
+    name:     knowhowFormName.value.trim(),
+    pattern:  knowhowFormPattern.value.trim(),
+    guidance: knowhowFormGuidance.value.trim(),
+    cautions: knowhowFormCautions.value.trim(),
+  };
+  if (!rule.name) {
+    setFormStatus('규칙명은 필수입니다.', 'error');
+    knowhowFormName.focus();
+    return;
+  }
+
+  knowhowFormSaveBtn.disabled = true;
+  setFormStatus('저장 중…');
+  try {
+    let resp;
+    if (knowhowFormMode === 'add') {
+      resp = await fetch('/api/skill', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(rule),
+      });
+    } else {
+      resp = await fetch(`/api/skill/${knowhowFormMode.index}`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(rule),
+      });
+    }
+    const data = await resp.json();
+    if (!resp.ok) {
+      setFormStatus(`서버 오류: ${data.error || resp.status}`, 'error');
+      knowhowFormSaveBtn.disabled = false;
+      return;
+    }
+    const wasAdd = knowhowFormMode === 'add';
+    applyKnowhowData(data);
+    closeKnowhowForm();
+    knowhowStatusEl.textContent =
+      `${data.count}개 규칙 · 방금 ${wasAdd ? '추가' : '수정'}됨`;
+  } catch (e) {
+    setFormStatus(`요청 실패: ${e.message}`, 'error');
+    knowhowFormSaveBtn.disabled = false;
+  }
+}
+
+async function deleteKnowhow(idx, ruleName) {
+  if (!window.confirm(`"${ruleName}" 규칙을 삭제하시겠습니까?\n이 작업은 SKILL.md 에 즉시 반영됩니다.`)) {
+    return;
+  }
+  knowhowStatusEl.textContent = '삭제 중…';
+  try {
+    const resp = await fetch(`/api/skill/${idx}`, { method: 'DELETE' });
+    const data = await resp.json();
+    if (!resp.ok) {
+      knowhowStatusEl.textContent = `삭제 오류: ${data.error || resp.status}`;
+      return;
+    }
+    // 삭제로 index 가 밀려 — 폼이 열려 있었으면 그냥 닫음 (안전)
+    if (knowhowFormMode && knowhowFormMode.mode === 'edit') closeKnowhowForm();
+    applyKnowhowData(data);
+    knowhowStatusEl.textContent = `${data.count}개 규칙 · 방금 삭제됨`;
+  } catch (e) {
+    knowhowStatusEl.textContent = `삭제 실패: ${e.message}`;
+  }
+}
+
+// ───────── Event wiring ─────────
+if (knowhowAddBtn) {
+  knowhowAddBtn.addEventListener('click', () => openKnowhowForm('add'));
+}
+if (knowhowFormSaveBtn)   knowhowFormSaveBtn.addEventListener('click', submitKnowhowForm);
+if (knowhowFormCancelBtn) knowhowFormCancelBtn.addEventListener('click', closeKnowhowForm);
+if (knowhowFormCloseBtn)  knowhowFormCloseBtn.addEventListener('click', closeKnowhowForm);
+
+// 카드 영역의 [수정]/[삭제] 버튼 — 이벤트 위임 (재렌더에 영향 없음)
+if (knowhowCardsEl) {
+  knowhowCardsEl.addEventListener('click', (e) => {
+    const editBtn = e.target.closest('.knowhow-edit-btn');
+    if (editBtn) {
+      const idx = Number.parseInt(editBtn.dataset.index, 10);
+      const rule = knowhowRules[idx];
+      if (rule) openKnowhowForm({ mode: 'edit', index: idx }, rule);
+      return;
+    }
+    const delBtn = e.target.closest('.knowhow-delete-btn');
+    if (delBtn) {
+      const idx = Number.parseInt(delBtn.dataset.index, 10);
+      const rule = knowhowRules[idx];
+      if (rule) deleteKnowhow(idx, rule.name);
+      return;
+    }
+  });
 }

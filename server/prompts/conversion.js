@@ -2,7 +2,10 @@
  * Oracle → Aurora MySQL 변환 프롬프트 (§6).
  * 반드시 단일 JSON 객체로만 응답하도록 강제한다.
  */
-function buildConversionPrompt({ source, type }) {
+function buildConversionPrompt({ source, type, skillSection = '' }) {
+  // skillSection 은 비어 있으면 ('' 기본값) 기존 프롬프트와 100% 동일.
+  // 비어있지 않으면 출력 형식 직전에 끼워 넣어 LLM 어텐션에 가깝게 둠.
+  const skillBlock = skillSection ? `\n${skillSection}\n` : '';
   return `당신은 Oracle → Aurora MySQL 변환 전문가입니다.
 아래 ${type === 'mybatis' ? 'MyBatis 매퍼 XML' : 'Oracle SQL'}을 Aurora MySQL 호환 문법으로 변환하세요.
 
@@ -30,7 +33,7 @@ function buildConversionPrompt({ source, type }) {
 - <if>, <foreach>, <choose>, <where>, <set>, <trim> 등의 동적 태그는 보존
 - 태그 내부의 Oracle 문법만 변환
 - sqlId 참조, parameterType, resultType 등은 그대로 유지
-
+${skillBlock}
 [출력 형식 — 반드시 다음 JSON 단일 객체로만 응답. 다른 텍스트 출력 금지]
 {
   "converted": "<변환된 전체 코드>",

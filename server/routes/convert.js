@@ -1,6 +1,7 @@
 const express = require('express');
 const { getProvider } = require('../providers');
 const { buildConversionPrompt } = require('../prompts/conversion');
+const { loadSkillRules, buildSkillPromptSection } = require('./skill');
 
 const router = express.Router();
 
@@ -61,10 +62,19 @@ const PARSE_FAIL_FALLBACK = {
  * @returns {Promise<{converted,mappings,difficulty,warnings}>} 파싱 2회 실패 시 폴백 객체
  * @throws provider.send 가 실패하면 그대로 throw (호출 측에서 처리)
  */
-async function convertSource({ source, type }) {
+async function convertSource({ source, type, applySkill = false }) {
   const inputType = type === 'mybatis' ? 'mybatis' : 'sql';
   const provider = getProvider();
-  const prompt = buildConversionPrompt({ source, type: inputType });
+
+  // 3단계: applySkill=true 일 때만 SKILL.md 룰을 프롬프트에 주입.
+  // false (기본) 면 skillSection='' 가 buildConversionPrompt 로 전달되어 기존과 100% 동일.
+  // 룰 로드 실패 시 loadSkillRules() 가 [] 반환 → buildSkillPromptSection 이 '' 반환 → 안전.
+  let skillSection = '';
+  if (applySkill) {
+    const rules = await loadSkillRules();
+    skillSection = buildSkillPromptSection(rules);
+  }
+  const prompt = buildConversionPrompt({ source, type: inputType, skillSection });
 
   // 1차 호출
   let raw = await provider.send(prompt, { maxTokens: 4096 });
@@ -86,14 +96,14 @@ async function convertSource({ source, type }) {
 
 // POST /api/convert  (단건 변환)
 router.post('/convert', async (req, res) => {
-  const { source, type } = req.body || {};
+  const { source, type, applySkill } = req.body || {};
 
   if (typeof source !== 'string' || source.trim() === '') {
     return res.status(400).json({ error: 'source(문자열)는 필수입니다.' });
   }
 
   try {
-    const result = await convertSource({ source, type });
+    const result = await convertSource({ source, type, applySkill: !!applySkill });
     return res.json(result);
   } catch (e) {
     // 에러 응답은 항상 JSON (§11-5)

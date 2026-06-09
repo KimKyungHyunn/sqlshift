@@ -250,7 +250,8 @@ function isSafeRelativePath(p) {
 }
 
 // 업로드 1건 처리: 확장자 분기 → convertSource() 재사용 → 결과 반환.
-async function processUploadedFile({ filename, content }) {
+// applySkill 옵션은 3단계(사용자 룰 주입). 기본 false → 기존 동작 그대로.
+async function processUploadedFile({ filename, content }, applySkill = false) {
   const display = filename.replace(/\\/g, '/');
   const type = typeForFile(display);
   if (!type) {
@@ -263,7 +264,7 @@ async function processUploadedFile({ filename, content }) {
 
   let result;
   try {
-    result = await convertSource({ source: content, type });
+    result = await convertSource({ source: content, type, applySkill });
   } catch (e) {
     return { filename: display, status: 'failed', error: `변환 실패: ${e.message}` };
   }
@@ -335,7 +336,8 @@ function buildReportUpload({ summary, files }) {
 }
 
 router.post('/convert-batch-upload', async (req, res) => {
-  const { files } = req.body || {};
+  const { files, applySkill } = req.body || {};
+  const applyFlag = !!applySkill; // 3단계 사용자 룰 주입 (기본 false → 기존 동작 그대로)
 
   if (!Array.isArray(files)) {
     return res.status(400).json({ error: 'files(배열)는 필수입니다.' });
@@ -380,7 +382,7 @@ router.post('/convert-batch-upload', async (req, res) => {
   }
 
   try {
-    const processed = await runPool(files, CONCURRENCY, (f) => processUploadedFile(f));
+    const processed = await runPool(files, CONCURRENCY, (f) => processUploadedFile(f, applyFlag));
     const summary = buildSummaryUpload(processed);
     const report = buildReportUpload({ summary, files: processed });
     return res.json({ summary, files: processed, report });
