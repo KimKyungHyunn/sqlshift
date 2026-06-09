@@ -166,6 +166,10 @@
       <span id="explainStatus" class="status"></span>
     </section>
 
+    <!-- 변환 파이프라인 시각화 띠 (단건/폴더와 동일 · 순수 표시 레이어).
+         EXPLAIN 은 사용자 룰 주입이 없으므로 '+사용자 룰' 뱃지는 켜지 않음. -->
+    <div class="pipeline-strip" id="pipeExplain" aria-hidden="true"></div>
+
     <section class="explain-body">
       <div class="explain-input-pane">
         <label class="panel-head" for="explainInput">
@@ -181,18 +185,41 @@ id | select_type | table | type | possible_keys | key  | rows   | Extra
         ></textarea>
       </div>
 
-      <div id="explainResults" class="explain-results" hidden>
-        <div class="explain-block">
-          <h3 class="explain-h">해석</h3>
-          <div id="explainInterpretation" class="explain-interpretation"></div>
+      <!-- 결과 칸: 로딩 중 스켈레톤 ↔ 응답 후 결과 (둘 다 hidden 으로 시작, 같은 그리드 셀) -->
+      <div class="explain-output">
+        <!-- 해석 중에만 표시되는 shimmer 스켈레톤 (해석/문제점/제안 블록 자리). 단건 skeleton 과 동일 톤. -->
+        <div id="explainSkeleton" class="explain-skeleton" hidden aria-hidden="true">
+          <div class="explain-skel-block">
+            <div class="skel-line skel-head" style="width:30%"></div>
+            <div class="skel-line" style="width:92%"></div>
+            <div class="skel-line" style="width:78%"></div>
+            <div class="skel-line" style="width:85%"></div>
+          </div>
+          <div class="explain-skel-block">
+            <div class="skel-line skel-head" style="width:38%"></div>
+            <div class="skel-line" style="width:70%"></div>
+            <div class="skel-line" style="width:60%"></div>
+          </div>
+          <div class="explain-skel-block">
+            <div class="skel-line skel-head" style="width:34%"></div>
+            <div class="skel-line" style="width:88%"></div>
+            <div class="skel-line" style="width:52%"></div>
+          </div>
         </div>
-        <div class="explain-block">
-          <h3 class="explain-h">문제점 <span id="explainIssuesCount" class="muted"></span></h3>
-          <ul id="explainIssues" class="explain-issues"></ul>
-        </div>
-        <div class="explain-block">
-          <h3 class="explain-h">튜닝 제안 <span id="explainSuggestionsCount" class="muted"></span></h3>
-          <ul id="explainSuggestions" class="explain-suggestions"></ul>
+
+        <div id="explainResults" class="explain-results" hidden>
+          <div class="explain-block">
+            <h3 class="explain-h">해석</h3>
+            <div id="explainInterpretation" class="explain-interpretation"></div>
+          </div>
+          <div class="explain-block">
+            <h3 class="explain-h">문제점 <span id="explainIssuesCount" class="muted"></span></h3>
+            <ul id="explainIssues" class="explain-issues"></ul>
+          </div>
+          <div class="explain-block">
+            <h3 class="explain-h">튜닝 제안 <span id="explainSuggestionsCount" class="muted"></span></h3>
+            <ul id="explainSuggestions" class="explain-suggestions"></ul>
+          </div>
         </div>
       </div>
     </section>

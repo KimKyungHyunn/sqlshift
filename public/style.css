@@ -571,6 +571,17 @@ body {
   box-shadow: var(--focus-ring);
 }
 
+/* 결과 칸 래퍼 — 스켈레톤 ↔ 결과를 같은 그리드 셀에 (한 번에 하나만 표시).
+   그리드 셀이라 idle/로딩 모두 full-height 고정 → 단건 .editor-stage 처럼 외곽 네온 펄스 적용 가능.
+   position:relative 는 .processing::after(절대 위치 펄스) 앵커용. */
+.explain-output {
+  position: relative;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.explain-output > * { flex: 1; min-height: 0; }
+
 .explain-results {
   overflow: auto;
   background: var(--bg-surface);
@@ -580,6 +591,21 @@ body {
   min-height: 0;
   box-shadow: var(--shadow-xs);
 }
+
+/* 해석 중 shimmer 스켈레톤 (해석/문제점/제안 블록 자리). explain-results 와 동일 surface 톤. */
+.explain-skeleton {
+  overflow: hidden;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-lg);
+  padding: 20px 22px;
+  box-shadow: var(--shadow-xs);
+}
+.explain-skeleton[hidden] { display: none; }
+.explain-skel-block { margin-bottom: 24px; }
+.explain-skel-block:last-child { margin-bottom: 0; }
+.explain-skel-block .skel-line { margin: 0 0 10px; }
+.explain-skel-block .skel-head { height: 18px; margin-bottom: 14px; }
 .explain-block { margin-bottom: 22px; }
 .explain-block:last-child { margin-bottom: 0; }
 .explain-h {
@@ -1304,8 +1330,10 @@ button.is-loading::before {
    - pseudo-element 라 Monaco 내부 렌더에 영향 없음
    - 네이비 + 살짝 시안 톤. 빔프로젝터 가독성 위해 blur 작게(22px), 강도 35%.
    ═══════════════════════════════════════════════════════════════ */
-/* 변환 중 단건 모드 우측 패널 외곽 네온 펄스 (시안-네이비, 1.8s 호흡) */
-.editor-stage.processing::after {
+/* 변환 중 단건 모드 우측 패널 외곽 네온 펄스 (시안-네이비, 1.8s 호흡).
+   EXPLAIN 해석 중 우측 결과 영역(.explain-output)도 동일 셀렉터에 합류 → 톤·색·강도·주기 100% 공유. */
+.editor-stage.processing::after,
+.explain-output.processing::after {
   content: "";
   position: absolute;
   inset: -2px;

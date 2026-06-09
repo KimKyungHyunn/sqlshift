@@ -553,6 +553,7 @@ function makePipeline(host) {
 
 const singlePipe = makePipeline(document.getElementById('pipeSingle'));
 const batchPipe = makePipeline(document.getElementById('pipeBatch'));
+const explainPipe = makePipeline(document.getElementById('pipeExplain')); // 사용자 룰 없음 → 뱃지 안 켬
 
 // 사용자 룰 토글 ↔ 파이프라인 '+사용자 룰' 뱃지 동기화 (초기 상태 + 변경 시)
 function syncSinglePipeRule() {
@@ -1078,6 +1079,8 @@ const explainSampleBtn = $('explainSampleBtn');
 const explainClearBtn = $('explainClearBtn');
 const explainStatusEl = $('explainStatus');
 const explainResultsEl = $('explainResults');
+const explainSkeletonEl = $('explainSkeleton'); // 해석 중 shimmer 스켈레톤
+const explainOutputEl = document.querySelector('.explain-output'); // 외곽 네온 펄스 대상 (단건 .editor-stage 와 동일 처리)
 const explainInterpretationEl = $('explainInterpretation');
 const explainIssuesEl = $('explainIssues');
 const explainIssuesCountEl = $('explainIssuesCount');
@@ -1174,8 +1177,12 @@ async function runExplain() {
   explainBtn.disabled = true;
   setExplainStatus('해석 중...');
   explainResultsEl.hidden = true;
-  // 비주얼 후크: 버튼 스피너 + 텍스트 "분석 중..."
-  setBtnLoading(explainBtn, true, '분석 중...');
+  // 비주얼 후크 (단건/폴더와 일관): 버튼 스피너 + 결과 칸 스켈레톤 + 파이프라인 띠 점등.
+  // EXPLAIN 은 사용자 룰 주입이 없어 explainPipe 에 setRule 을 호출하지 않음 → '+사용자 룰' 뱃지 미표시.
+  setBtnLoading(explainBtn, true, '해석 중...');
+  if (explainSkeletonEl) explainSkeletonEl.hidden = false;
+  if (explainOutputEl) explainOutputEl.classList.add('processing'); // 우측 영역 외곽 네온 펄스 ON
+  explainPipe.begin();
 
   try {
     const resp = await fetch('/api/explain', {
@@ -1185,16 +1192,24 @@ async function runExplain() {
     });
     const data = await resp.json();
     if (!resp.ok) {
+      explainPipe.abort(); // 실패 → 띠 idle 복귀
       setExplainStatus(`오류: ${data.error || resp.status}`);
       return;
     }
+    // 응답 도착 → 파이프라인 마무리 단계 점등 + 펄스 OFF + 스켈레톤 내리고 결과 렌더 (등장 애니메이션 재사용)
+    explainPipe.responded();
+    if (explainOutputEl) explainOutputEl.classList.remove('processing');
+    if (explainSkeletonEl) explainSkeletonEl.hidden = true;
     renderExplain(data);
     const issueCount = Array.isArray(data.issues) ? data.issues.length : 0;
     const sugCount = Array.isArray(data.suggestions) ? data.suggestions.length : 0;
     setExplainStatus(`완료 — 문제점 ${issueCount}건 · 제안 ${sugCount}건`);
   } catch (e) {
+    explainPipe.abort(); // 네트워크/예외 → 띠 idle 복귀
     setExplainStatus(`요청 실패: ${e.message}`);
   } finally {
+    if (explainSkeletonEl) explainSkeletonEl.hidden = true; // 가드 (성공 경로에선 이미 숨김)
+    if (explainOutputEl) explainOutputEl.classList.remove('processing'); // 펄스 OFF (실패/예외 포함 모든 경로)
     setBtnLoading(explainBtn, false);
     refreshExplainBtnState();
   }
