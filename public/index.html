@@ -286,8 +286,9 @@ id | select_type | table | type | possible_keys | key  | rows   | Extra
        (npm 패키지 로컬 서빙 — §11-6: 외부 CDN 은 Monaco 만) -->
   <script src="/vendor/jszip/jszip.min.js"></script>
   <script src="/vendor/chartjs/chart.umd.min.js"></script>
-  <!-- Monaco Editor (AMD 로더 — UMD 라이브러리들 이후) -->
-  <script src="https://cdn.jsdelivr.net/npm/monaco-editor@0.45.0/min/vs/loader.js"></script>
+  <!-- Monaco Editor (AMD 로더 — UMD 라이브러리들 이후 순서 유지!).
+       CDN → 로컬(/vendor/monaco/vs) 서빙으로 전환 (발표망 CDN 차단 대비). -->
+  <script src="/vendor/monaco/vs/loader.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

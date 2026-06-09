@@ -25,6 +25,7 @@
     "chart.js": "^4.5.1",
     "dotenv": "^16.4.5",
     "express": "^4.21.2",
-    "jszip": "^3.10.1"
+    "jszip": "^3.10.1",
+    "monaco-editor": "0.45.0"
   }
 }

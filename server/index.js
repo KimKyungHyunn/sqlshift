@@ -27,6 +27,13 @@ app.use(
   '/vendor/chartjs',
   express.static(path.join(__dirname, '..', 'node_modules', 'chart.js', 'dist'))
 );
+// Monaco Editor (min/vs) — CDN 차단망 대비 보험. node_modules 에서 직접 서빙
+// (JSZip/Chart.js 와 동일 방식: git 에 안 들어가고 npm install 후 바로 동작).
+// /vendor/monaco/vs/loader.js, /vendor/monaco/vs/base/worker/workerMain.js 등으로 노출.
+app.use(
+  '/vendor/monaco/vs',
+  express.static(path.join(__dirname, '..', 'node_modules', 'monaco-editor', 'min', 'vs'))
+);
 
 // 헬스체크
 app.get('/api/health', (req, res) => {

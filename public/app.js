@@ -640,15 +640,16 @@ async function convert() {
   }
 }
 
-// ---- Monaco 부트스트랩 ----
-const MONACO_VS = 'https://cdn.jsdelivr.net/npm/monaco-editor@0.45.0/min/vs';
+// ---- Monaco 부트스트랩 (로컬 서빙 — CDN 차단망 대비) ----
+// CDN → /vendor/monaco/vs (server/index.js 가 node_modules/monaco-editor/min/vs 서빙).
+const MONACO_VS = '/vendor/monaco/vs';
 
-// CDN에서 web worker를 cross-origin으로 직접 로드하면 실패(404/보안)하므로,
-// 동일 출처 data: URL 프록시로 감싸 워커를 로드한다 (콘솔 에러 제거).
+// 동일 출처(same-origin)라 CDN 우회용 data: 프록시가 더는 필요 없음 —
+// worker(workerMain.js)를 로컬 경로로 직접 로드. 절대 경로(location.origin)로 지정해
+// data:/blob 컨텍스트에서도 안전하게 해석되게 함.
 self.MonacoEnvironment = {
   getWorkerUrl() {
-    const proxy = `self.MonacoEnvironment={baseUrl:'https://cdn.jsdelivr.net/npm/monaco-editor@0.45.0/min/'};importScripts('${MONACO_VS}/base/worker/workerMain.js');`;
-    return `data:text/javascript;charset=utf-8,${encodeURIComponent(proxy)}`;
+    return `${location.origin}${MONACO_VS}/base/worker/workerMain.js`;
   },
 };
 

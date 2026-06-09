@@ -1,11 +1,70 @@
 # SQLShift
 
-> Oracle 전용 SQL·MyBatis 매퍼를 **Aurora MySQL 호환 문법으로 일괄 변환**하고, 변경된 부분을 **구문 단위 하이라이트**로 직관적으로 보여주며, 난이도 자동 분류와 EXPLAIN 해석까지 제공하는 로컬 웹앱.
+> **Oracle SQL · MyBatis 매퍼를 Aurora MySQL 호환 문법으로 변환하는 어시스턴트.**
+> 변경된 구문을 좌·우 패널에서 동일 색으로 하이라이트하고, 난이도 분류 · EXPLAIN 해석 · 사내 노하우 룰 주입까지 한 화면에서 제공하는 로컬 웹앱입니다.
 
-**팀**: Team SQLShift (모비젠 AI 망운용 플랫폼 개발팀)
-**대회**: Mobigen Project NOVA 본선 (2025년 6월)
+<p align="center">
+  <img src="docs/demo.gif" alt="SQLShift 데모" width="800" />
+  <br/>
+  <sub><!-- TODO: 발표용 데모 GIF 자리 (단건 변환 → 하이라이트 → 폴더 일괄 → 노하우 룰) --></sub>
+</p>
 
-![demo](docs/demo.gif) <!-- TODO: 데모 GIF 자리 표시 -->
+**Team SQLShift** · Mobigen Project NOVA 본선
+
+---
+
+## 한눈에 보기
+
+DB 마이그레이션에서 가장 비용이 큰 단계는 변환 자체가 아니라 **"무엇이 왜 바뀌었는가"를 사람이 검토하는 일**입니다. SQLShift는 변환 결과의 **신뢰성**과 **검토 효율**에 초점을 맞춰, 바뀐 구문을 시각적으로 짚어 주고 위험한 케이스를 미리 분류합니다.
+
+- 외부 서비스로 코드를 보내지 않는 **로컬 단독 실행** (사내·폐쇄망 대응)
+- 모든 프론트 자산(Monaco 포함)을 **로컬 서빙** — CDN 차단 환경에서도 동작
+- Anthropic Claude 기반 변환, **두 가지 Provider 모드** 지원
+
+---
+
+## 핵심 기능
+
+### 1. 단건 변환
+- Oracle SQL / MyBatis(XML)를 붙여넣고 변환 → Aurora MySQL 결과를 우측 패널에 표시
+- **구문 단위 동일색 하이라이트**: 바뀐 구문이 좌·우 패널에서 같은 색으로 칠해짐 (예: `NVL(...)` ↔ `IFNULL(...)`, `SYSDATE` ↔ `NOW()`)
+- **호버 노트**: 하이라이트에 마우스를 올리면 "왜 이렇게 바꿨는지" 변환 근거 툴팁 표시
+- **난이도 자동 분류**: Easy / Medium / Hard 뱃지로 검토 우선순위 안내
+
+### 2. 폴더 일괄 변환
+- `webkitdirectory`로 폴더를 통째로 업로드 (`.sql` / `.xml` 자동 필터)
+- **난이도 도넛 차트** + 요약 카드(총/Easy/Medium/Hard/실패)로 분포를 한눈에
+- **검토 리포트**(`_review_report.md`) 자동 생성 — 파일별 난이도·경고 정리
+- **ZIP 다운로드**로 변환 결과 일괄 저장
+- 결과 표의 **행 클릭 → 좌·우 비교 모달**(원본 vs 변환, Monaco 재사용)
+
+### 3. EXPLAIN 해석
+- MySQL `EXPLAIN` 결과(table / `FORMAT=JSON` / `FORMAT=TREE`)를 붙여넣으면
+- **한국어 풀이** + **문제점**(severity 뱃지) + **튜닝 제안**을 구조화해 제시
+
+### 4. 사용자 노하우 베이스
+- Claude가 기본적으로 모를 수 있는 **사내 컨벤션 · 특수 규칙**을 `SKILL.md` 기반으로 관리
+- 규칙 **추가 / 수정 / 삭제(CRUD)** — atomic write로 안전하게 저장
+- **변환 주입 토글**: "사용자 룰" ON이면 변환 프롬프트에 사내 룰을 주입, 적용된 변환엔 `[사용자룰 N]` 마커 표시
+- **다운로드**: 현재 `SKILL.md`를 그대로 내려받기 (업로드는 보안상 미제공 · 읽기 전용 반출)
+
+### 5. 변환 파이프라인 시각화
+- 변환 시 내부 처리 단계를 띠로 표시: **입력 → 서버 → 프롬프트 빌드 → Claude AI → 파싱 → 결과**
+- 단계별 순차 점등으로 "지금 어디를 처리 중인지"를 발표 화면에서 직관적으로 전달
+- "사용자 룰" 토글이 켜져 있으면 **프롬프트 빌드** 단계에 `+사용자 룰` 뱃지가 표시되어 룰 주입 지점을 시각화
+
+---
+
+## 기술 스택
+
+| 영역 | 사용 기술 |
+|------|-----------|
+| 백엔드 | Node.js (≥20) · Express |
+| 프론트엔드 | Vanilla JS · Monaco Editor (로컬 서빙) |
+| 시각화 | Chart.js (도넛 차트, 로컬 서빙) · JSZip (ZIP, 로컬 서빙) |
+| AI | Anthropic Claude — 하이브리드 Provider (`claude -p` CLI / `@anthropic-ai/sdk`) |
+
+> 외부 CDN 의존성 0. Monaco · Chart.js · JSZip 모두 `node_modules`에서 `/vendor/*`로 서빙되므로, `npm install` 후 오프라인·CDN 차단 환경에서도 정상 동작합니다.
 
 ---
 
@@ -14,56 +73,99 @@
 ```bash
 npm install
 cp .env.example .env      # Windows: copy .env.example .env
-# .env 수정 (PROVIDER, ANTHROPIC_API_KEY 등)
+# .env 를 환경에 맞게 수정 (아래 'Provider 모드' 참고)
 npm start
 ```
 
-브라우저에서 `http://localhost:3000` 접속.
+브라우저에서 **`http://localhost:3000`** 접속.
+
+> 개발 중 자동 재시작이 필요하면 `npm run dev` (`node --watch`).
 
 ---
 
-## 두 가지 모드 (Claude Provider)
+## Provider 모드
 
-`.env`의 `PROVIDER` 값으로 전환합니다.
+변환 호출 방식은 `.env`의 `PROVIDER` 값으로 전환합니다.
 
-| 모드 | 설명 | 필요 조건 |
+| 모드 | 동작 | 필요 조건 |
 |------|------|-----------|
-| `code` (기본값) | `claude -p` CLI를 자식 프로세스로 호출 (Max 구독 OAuth 사용) | Claude Code CLI 설치 + 로그인 |
+| `code` *(기본값)* | `claude -p` CLI를 자식 프로세스로 호출 (Claude Max 구독 OAuth 사용) | Claude Code CLI 설치 + 로그인 |
 | `api` | `@anthropic-ai/sdk`로 Anthropic API 직접 호출 | `ANTHROPIC_API_KEY` 설정 |
 
-> ⚠️ `code` 모드는 spawn 시 `ANTHROPIC_API_KEY`를 제거하여 Max 구독으로 동작합니다.
+`.env` 예시:
+
+```bash
+# code = Claude Code subprocess (Max 구독) / api = Anthropic API (회사 지원 키)
+PROVIDER=code
+
+# api 모드일 때만 사용
+ANTHROPIC_API_KEY=
+
+# 모델 (옵션)
+CLAUDE_MODEL=claude-opus-4-7
+
+# 서버 포트
+PORT=3000
+```
+
+> ⚠️ `code` 모드는 subprocess spawn 시 `ANTHROPIC_API_KEY`를 **명시적으로 제거**합니다. 키가 환경에 남아 있으면 Max 구독 대신 API 키로 청구되기 때문입니다.
+
+연결 점검:
+
+```bash
+PROVIDER=code node scripts/test-provider.js   # "1+1은?" 응답이 출력되면 정상
+```
 
 ---
 
-## 시연 시나리오
+## 사용자 노하우 베이스 사용법
 
-1. 브라우저에서 `http://localhost:3000` 접속
-2. 좌측 패널에 Oracle SQL/MyBatis 매퍼 붙여넣기 (또는 파일 첨부, 또는 폴더 경로 지정)
-3. "변환" 클릭 → 우측 패널에 Aurora MySQL 변환 결과 표시
-4. 변경된 구문이 양쪽 패널에서 동일한 색상으로 하이라이트 (예: `NVL(...)` ↔ `IFNULL(...)`)
-5. 호버 시 변환 근거 툴팁 표시
-6. 결과 다운로드 또는 폴더 일괄 변환 시 zip으로 저장
+일반 변환 규칙(`NVL → IFNULL` 등) 외에, **우리 팀만 아는 컨벤션**을 누적해 변환 품질을 높입니다.
+
+1. 상단 **노하우 베이스** 탭 진입
+2. **+ 규칙 추가** → 규칙명 / 대상 패턴 / 변환 지침 / 주의사항 입력 후 저장
+3. 단건·폴더 모드 툴바의 **"사용자 룰" 토글을 ON** → 변환 시 위 규칙이 프롬프트에 주입됨
+4. 적용된 변환은 결과의 경고/노트에 `[사용자룰 N]` 마커로 표시
+5. **다운로드** 버튼으로 현재 `SKILL.md`를 파일로 반출 가능
+
+**규칙 예시**
+
+| 항목 | 내용 |
+|------|------|
+| 규칙명 | `NUMBER(1) 은 BOOLEAN 컬럼 컨벤션` |
+| 대상 패턴 | `NUMBER(1)` 타입 컬럼 (Y/N, 1/0 플래그 용도) |
+| 변환 지침 | `TINYINT(1)` 로 변환하고, 0/1 의미를 주석으로 부착 |
+| 주의사항 | 기존 데이터에 `Y`/`N` 문자열이 섞여 있는지 검토 필요 |
+
+규칙은 `server/skill/SKILL.md`에 사람이 읽을 수 있는 마크다운으로 저장되며, 변환 시점에 자동 로드됩니다.
+
+---
+
+## API 엔드포인트
+
+| 메서드 | 경로 | 설명 |
+|--------|------|------|
+| `POST` | `/api/convert` | 단건 변환 (`source`, `type`, `applySkill`) |
+| `POST` | `/api/convert-batch-upload` | 폴더 일괄 변환 (업로드 방식, 동시 3건) |
+| `POST` | `/api/explain` | EXPLAIN 결과 해석 |
+| `GET` | `/api/skill` | 노하우 룰 목록 |
+| `POST` / `PUT` / `DELETE` | `/api/skill[/:index]` | 룰 추가 / 수정 / 삭제 |
+| `GET` | `/api/skill/download` | 현재 `SKILL.md` 다운로드 |
+| `GET` | `/api/health` | 헬스체크 (현재 Provider 표시) |
 
 ---
 
 ## 알려진 한계
 
-- **Hard 케이스(CONNECT BY, PIVOT, NULL 처리 차이)는 결과가 달라질 수 있어 검토 권장**합니다.
-- LLM 기반 변환이므로 100% 정확성을 보장하지 않습니다. `_review_report.md`를 반드시 확인하세요.
-- 폴더 일괄 변환은 rate limit 방지를 위해 동시 호출 3건으로 제한됩니다.
+- **Hard 케이스 검토 권장**: `CONNECT BY`(계층 쿼리), `PIVOT`, NULL 처리 차이 등은 의미가 달라질 수 있어 사람이 반드시 확인해야 합니다. 폴더 모드는 이런 케이스를 Hard로 분류하고 `_review_report.md`에 정리합니다.
+- **LLM 변환은 결과 검증 필요**: 100% 정확성을 보장하지 않습니다. 운영 반영 전 실행·결과 비교 검증을 권장합니다.
+- **Anthropic 연결 필수**: 변환·해석은 Claude 호출에 의존합니다. `code` 모드는 Claude Code CLI 로그인이, `api` 모드는 유효한 `ANTHROPIC_API_KEY`가 있어야 동작합니다.
+- **동시 호출 제한**: 폴더 일괄 변환은 rate limit 방지를 위해 동시 3건으로 직렬화됩니다.
+- **노하우 베이스는 다운로드 전용**: 보안상 업로드(임의 `SKILL.md` 주입)는 제공하지 않습니다.
 
 ---
 
-## MVP 범위
+## 팀 정보
 
-- 단건 변환 (`/api/convert`) + 구문 단위 하이라이트
-- 폴더 일괄 변환 (`/api/convert-batch`) + 검토 리포트
-- 난이도 자동 분류 (Easy / Medium / Hard)
-- EXPLAIN 해석 (`/api/explain`, Phase 2)
-
----
-
-## 라이선스 / 팀 정보
-
+- **Team SQLShift** — Mobigen Project NOVA 본선
 - License: MIT
-- Team SQLShift — 모비젠 AI 망운용 플랫폼 개발팀

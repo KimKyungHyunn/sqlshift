@@ -1,1 +1,1 @@
-SELECT NVL(emp_name, '미정') AS name, SYSDATE AS now FROM employees;
+SELECT emp_id || emp_name as idname, NVL(emp_name, '미정') AS name, SYSDATE AS now FROM employees;
