@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 공통코드 명칭 변환 매퍼 -->
+<mapper namespace="demo.CodeNameMapper">
+  <!-- 상태코드를 한글 명칭으로 -->
+  <select id="selectOrderStatus" resultType="map">
+    SELECT
+      ORDER_ID,
+      DECODE(STATUS, 'P', '결제대기', 'C', '완료', 'X', '취소', '알수없음') AS STATUS_NM,
+      DECODE(PAY_TYPE, 1, '카드', 2, '계좌이체', 3, '간편결제') AS PAY_TYPE_NM
+    FROM TB_ORDER
+    WHERE REG_DT >= TRUNC(SYSDATE) - 30
+  </select>
+</mapper>

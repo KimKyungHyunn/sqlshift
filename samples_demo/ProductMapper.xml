@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 상품 조회 매퍼 -->
+<mapper namespace="demo.ProductMapper">
+  <!-- 상품 단건 조회 -->
+  <select id="selectProduct" parameterType="long" resultType="map">
+    SELECT
+      PROD_ID,
+      PROD_NAME,
+      NVL(PRICE, 0)              AS PRICE,
+      NVL(DESCRIPTION, '')       AS DESCRIPTION,
+      REG_DT
+    FROM TB_PRODUCT
+    WHERE PROD_ID = #{prodId}
+  </select>
+</mapper>

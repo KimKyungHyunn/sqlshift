@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 회원 upsert 매퍼 -->
+<mapper namespace="demo.UserMergeMapper">
+  <!-- 있으면 갱신, 없으면 삽입 -->
+  <update id="mergeUser" parameterType="map">
+    MERGE INTO TB_USER T
+    USING DUAL
+    ON (T.USER_ID = #{userId})
+    WHEN MATCHED THEN
+      UPDATE SET T.USER_NAME = #{userName}, T.MOD_DT = SYSDATE
+    WHEN NOT MATCHED THEN
+      INSERT (USER_ID, USER_NAME, REG_DT)
+      VALUES (#{userId}, #{userName}, SYSDATE)
+  </update>
+</mapper>

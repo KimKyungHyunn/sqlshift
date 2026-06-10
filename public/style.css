@@ -363,6 +363,9 @@ body {
   border-bottom: 1px solid var(--border-subtle);
   align-items: center;
 }
+/* display:flex 가 UA 의 [hidden]{display:none} 을 덮어버리므로 명시 가드 필요
+   (없으면 hidden=true 로도 안 숨겨져 이전 변환 요약이 잔상으로 남음). */
+.batch-summary[hidden] { display: none; }
 
 /* Donut chart */
 .batch-chart-wrap {
@@ -458,6 +461,8 @@ body {
   align-items: center;
   gap: 4px;
 }
+/* .batch-summary 와 동일 — display:flex 가 [hidden] 무력화하므로 명시 가드 */
+.batch-filter[hidden] { display: none; }
 .batch-filter select {
   padding: 5px 10px;
   margin-left: 6px;

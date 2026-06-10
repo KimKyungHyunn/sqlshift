@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 월별 매출 피벗 매퍼 -->
+<mapper namespace="demo.SalesPivotMapper">
+  <!-- 부서 x 분기 매출 교차표 -->
+  <select id="selectSalesPivot" resultType="map">
+    SELECT * FROM (
+      SELECT DEPT_ID, QUARTER, SALES_AMT
+      FROM TB_SALES
+    )
+    PIVOT (
+      SUM(SALES_AMT)
+      FOR QUARTER IN ('Q1' AS Q1, 'Q2' AS Q2, 'Q3' AS Q3, 'Q4' AS Q4)
+    )
+  </select>
+</mapper>

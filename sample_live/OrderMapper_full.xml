@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+  "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- ============================================================
+     주문 관리 매퍼 (OrderMapper)
+     - 회원 주문의 조회/등록/수정/삭제 및 통계 분석 쿼리
+     - Oracle 전용 문법 다수 포함 (변환 대상)
+     ============================================================ -->
+<mapper namespace="com.demo.order.OrderMapper">
+
+  <!-- 공통 컬럼 SQL 조각 -->
+  <sql id="orderColumns">
+    O.ORDER_ID, O.USER_ID, O.PROD_ID, O.ORDER_QTY, O.ORDER_AMT, O.ORDER_DT, O.STATUS_CD
+  </sql>
+
+  <!-- ============ 조회 (단순) ============ -->
+  <!-- 주문 단건 조회 -->
+  <select id="selectOrder" parameterType="long" resultType="map">
+    SELECT
+      <include refid="orderColumns"/>,
+      NVL(O.REMARK, '-')                                       AS REMARK,
+      DECODE(O.STATUS_CD, 'P','결제대기', 'C','완료', 'X','취소') AS STATUS_NM
+    FROM TB_ORDER O
+    WHERE O.ORDER_ID = #{orderId}
+  </select>
+
+  <!-- ============ 조회 (동적 검색 + 페이징) ============ -->
+  <!-- 주문 목록 검색 (ROWNUM 페이징, 동적 조건) -->
+  <select id="selectOrderList" parameterType="map" resultType="map">
+    SELECT * FROM (
+      SELECT A.*, ROWNUM AS RNUM FROM (
+        SELECT
+          <include refid="orderColumns"/>,
+          NVL(U.USER_NAME, '탈퇴회원')   AS USER_NAME,
+          TO_CHAR(O.ORDER_DT, 'YYYY-MM-DD') AS ORDER_DATE
+        FROM TB_ORDER O, TB_USER U
+        WHERE O.USER_ID = U.USER_ID(+)
+        <if test="status != null and status != ''">
+          AND O.STATUS_CD = #{status}
+        </if>
+        <if test="fromDate != null">
+          AND O.ORDER_DT >= TO_DATE(#{fromDate}, 'YYYYMMDD')
+        </if>
+        <if test="userIds != null">
+          AND O.USER_ID IN
+          <foreach collection="userIds" item="uid" open="(" separator="," close=")">
+            #{uid}
+          </foreach>
+        </if>
+        ORDER BY O.ORDER_DT DESC
+      ) A
+      WHERE ROWNUM &lt;= #{endRow}
+    )
+    WHERE RNUM &gt; #{startRow}
+  </select>
+
+  <!-- ============ 조회 (복잡 분석/통계) ============ -->
+  <!-- 회원별 주문 통계 (분석함수 + 서브쿼리 + 조건부집계) -->
+  <select id="selectOrderStats" parameterType="map" resultType="map">
+    SELECT
+      T.USER_ID,
+      T.USER_NAME,
+      T.ORDER_CNT,
+      T.TOTAL_AMT,
+      RANK() OVER (ORDER BY T.TOTAL_AMT DESC) AS AMT_RANK,
+      DECODE(SIGN(T.TOTAL_AMT - 1000000), 1, 'VIP', 0, 'VIP', '일반') AS GRADE
+    FROM (
+      SELECT
+        O.USER_ID,
+        NVL(U.USER_NAME, '미상')                                  AS USER_NAME,
+        COUNT(*)                                                  AS ORDER_CNT,
+        SUM(O.ORDER_AMT)                                          AS TOTAL_AMT,
+        SUM(DECODE(O.STATUS_CD, 'C', O.ORDER_AMT, 0))             AS DONE_AMT,
+        SUM(CASE WHEN O.STATUS_CD = 'X' THEN 1 ELSE 0 END)        AS CANCEL_CNT
+      FROM TB_ORDER O, TB_USER U
+      WHERE O.USER_ID = U.USER_ID(+)
+        AND O.ORDER_DT >= ADD_MONTHS(SYSDATE, -6)
+      GROUP BY O.USER_ID, U.USER_NAME
+    ) T
+    WHERE T.ORDER_CNT >= NVL(#{minCnt}, 1)
+    ORDER BY T.TOTAL_AMT DESC
+  </select>
+
+  <!-- 분기별 매출 교차표 (PIVOT) -->
+  <select id="selectQuarterlySales" resultType="map">
+    SELECT * FROM (
+      SELECT PROD_ID, TO_CHAR(ORDER_DT, 'Q') AS QTR, ORDER_AMT
+      FROM TB_ORDER
+      WHERE STATUS_CD = 'C'
+    )
+    PIVOT (
+      SUM(ORDER_AMT)
+      FOR QTR IN ('1' AS Q1, '2' AS Q2, '3' AS Q3, '4' AS Q4)
+    )
+  </select>
+
+  <!-- ============ 등록 (INSERT) ============ -->
+  <!-- 주문 등록 (시퀀스 채번) -->
+  <insert id="insertOrder" parameterType="map">
+    INSERT INTO TB_ORDER (
+      ORDER_ID, USER_ID, PROD_ID, ORDER_QTY, ORDER_AMT, ORDER_DT, STATUS_CD, REMARK
+    ) VALUES (
+      SEQ_ORDER.NEXTVAL, #{userId}, #{prodId}, #{orderQty}, #{orderAmt},
+      SYSDATE, 'P', #{remark}
+    )
+  </insert>
+
+  <!-- 주문 다건 일괄 등록 (INSERT ALL) -->
+  <insert id="insertOrderBulk" parameterType="java.util.List">
+    INSERT ALL
+    <foreach collection="list" item="o">
+      INTO TB_ORDER (ORDER_ID, USER_ID, PROD_ID, ORDER_QTY, ORDER_AMT, ORDER_DT, STATUS_CD)
+      VALUES (SEQ_ORDER.NEXTVAL, #{o.userId}, #{o.prodId}, #{o.orderQty}, #{o.orderAmt}, SYSDATE, 'P')
+    </foreach>
+    SELECT 1 FROM DUAL
+  </insert>
+
+  <!-- ============ 수정 (UPDATE) ============ -->
+  <!-- 주문 상태 변경 (동적 SET) -->
+  <update id="updateOrder" parameterType="map">
+    UPDATE TB_ORDER
+    <set>
+      <if test="status != null"> STATUS_CD = #{status}, </if>
+      <if test="orderQty != null"> ORDER_QTY = #{orderQty}, </if>
+      <if test="remark != null"> REMARK = #{remark}, </if>
+      MOD_DT = SYSDATE
+    </set>
+    WHERE ORDER_ID = #{orderId}
+  </update>
+
+  <!-- 재고 동기화 (MERGE upsert) -->
+  <update id="mergeOrderSummary" parameterType="map">
+    MERGE INTO TB_ORDER_SUMMARY S
+    USING (SELECT #{userId} AS USER_ID FROM DUAL) D
+    ON (S.USER_ID = D.USER_ID)
+    WHEN MATCHED THEN
+      UPDATE SET S.TOTAL_CNT = S.TOTAL_CNT + 1, S.LAST_DT = SYSDATE
+    WHEN NOT MATCHED THEN
+      INSERT (USER_ID, TOTAL_CNT, LAST_DT)
+      VALUES (#{userId}, 1, SYSDATE)
+  </update>
+
+  <!-- ============ 삭제 (DELETE) ============ -->
+  <!-- 오래된 취소 주문 삭제 (날짜 함수) -->
+  <delete id="deleteOldCanceled" parameterType="map">
+    DELETE FROM TB_ORDER
+    WHERE STATUS_CD = 'X'
+      AND ORDER_DT &lt; ADD_MONTHS(SYSDATE, -#{months})
+  </delete>
+
+  <!-- 주문 단건 삭제 -->
+  <delete id="deleteOrder" parameterType="long">
+    DELETE FROM TB_ORDER
+    WHERE ORDER_ID = #{orderId}
+  </delete>
+
+</mapper>

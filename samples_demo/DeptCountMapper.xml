@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 부서별 인원 집계 매퍼 -->
+<mapper namespace="demo.DeptCountMapper">
+  <!-- 부서별 재직 인원 수 -->
+  <select id="countByDept" resultType="map">
+    SELECT
+      DEPT_ID,
+      COUNT(*)                       AS EMP_CNT,
+      NVL(AVG(SALARY), 0)            AS AVG_SALARY
+    FROM TB_EMPLOYEE
+    WHERE RETIRE_YN = 'N'
+    GROUP BY DEPT_ID
+  </select>
+</mapper>

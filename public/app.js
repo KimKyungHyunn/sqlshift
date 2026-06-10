@@ -783,6 +783,7 @@ folderInput.addEventListener('change', () => {
   batchDownloadBtn.disabled = true;
   batchSummaryEl.hidden = true;
   batchFilterEl.hidden = true;
+  setBatchStatus(''); // 이전 "완료 — 총 N…" 상태 텍스트 리셋
   renderBatchResults();
 
   if (targets.length === 0) {
@@ -814,6 +815,7 @@ async function runBatch() {
   batchResults = null;
   batchSummaryEl.hidden = true;
   batchFilterEl.hidden = true;
+  setBatchStatus(''); // 재변환 시작 시 이전 결과 요약 텍스트 리셋
   renderBatchResults();
   // 비주얼 후크: 버튼 스피너 + 진행 막대 (결정형 0% → 무결정형 슬라이딩)
   setBtnLoading(batchConvertBtn, true, '변환 중...');
@@ -923,11 +925,19 @@ function sortFiles(files, key) {
 let _lastAnimatedBatchResults = null;
 
 function renderBatchResults() {
-  // 결과 없으면 빈 상태 안내 + 차트 정리
+  // 결과 없으면 빈 상태 안내 + 차트 정리 + 요약 숫자 리셋
+  // (폴더 재선택·재변환 시 batchResults=null 로 이 경로를 타므로 이전 결과 잔상이 여기서 제거됨)
   if (!batchResults) {
     batchResultsBody.innerHTML =
       '<tr class="empty-row"><td colspan="4">아직 변환 결과가 없습니다.</td></tr>';
     destroyBatchChart();
+    // 요약 카드 숫자 + 도넛 중앙 숫자 → 0 (이전 총/Easy/Medium/Hard/실패 잔상 제거)
+    ['sumTotal', 'sumEasy', 'sumMedium', 'sumHard', 'sumFailed'].forEach((id) => {
+      const el = $(id);
+      if (el) el.textContent = '0';
+    });
+    const centerNum = document.getElementById('chartTotalNum');
+    if (centerNum) centerNum.textContent = '0';
     _lastAnimatedBatchResults = null;
     return;
   }

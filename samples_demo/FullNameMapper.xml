@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 성명 결합 조회 매퍼 -->
+<mapper namespace="demo.FullNameMapper">
+  <!-- 성+이름 결합 (중간이름 NULL 가능) -->
+  <select id="selectFullName" resultType="map">
+    SELECT
+      USER_ID,
+      LAST_NAME || MIDDLE_NAME || FIRST_NAME AS FULL_NAME,
+      LAST_NAME || ' (' || NVL(NICK, '') || ')' AS DISPLAY
+    FROM TB_PERSON
+    WHERE USE_YN = 'Y'
+  </select>
+</mapper>

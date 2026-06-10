@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 주문-회원-상품 조인 매퍼 -->
+<mapper namespace="demo.OrderJoinMapper">
+  <!-- 주문 상세 (회원/상품 외부조인) -->
+  <select id="selectOrderDetail" parameterType="map" resultType="map">
+    SELECT
+      O.ORDER_ID,
+      U.USER_NAME,
+      P.PROD_NAME,
+      NVL(O.QTY, 0) AS QTY
+    FROM TB_ORDER O, TB_USER U, TB_PRODUCT P
+    WHERE O.USER_ID = U.USER_ID(+)
+      AND O.PROD_ID = P.PROD_ID(+)
+      AND O.ORDER_DT >= TO_DATE(#{fromDate}, 'YYYYMMDD')
+  </select>
+</mapper>
