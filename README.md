@@ -68,6 +68,32 @@ DB 마이그레이션에서 가장 비용이 큰 단계는 변환 자체가 아�
 
 ---
 
+## 사전 준비 (Prerequisites)
+
+처음 설치한다면 아래를 먼저 확인하세요.
+
+**1. Node.js 20 이상**
+```bash
+node -v   # v20.x 이상이어야 함
+```
+
+**2. Claude 연결 — 두 방법 중 하나 (필수)**
+
+변환·해석은 Anthropic Claude 호출에 의존합니다. `.env`의 `PROVIDER` 값에 따라 준비물이 다릅니다.
+
+- **`PROVIDER=code` (기본값) — Claude Code CLI + Max/Pro 구독**
+  ```bash
+  npm install -g @anthropic-ai/claude-code   # Claude Code CLI 설치
+  claude                                     # 실행 후 프롬프트에서:
+  # > /login                                 # 브라우저 로그인 (Claude Max/Pro 구독 계정)
+  ```
+  CLI가 설치되어 있고 로그인된 상태여야 `claude -p` 서브프로세스 호출이 동작합니다. **Max 또는 Pro 구독이 필요**합니다.
+
+- **`PROVIDER=api` — 구독 없이 Anthropic API 키로**
+  구독이 없거나 CLI를 쓰지 않으려면 이 모드를 쓰세요. `.env`에 `PROVIDER=api`와 `ANTHROPIC_API_KEY=sk-ant-...`를 설정하면 됩니다. (회사 지원 API 키 등)
+
+---
+
 ## 설치 및 실행
 
 ```bash
@@ -79,7 +105,13 @@ npm start
 
 브라우저에서 **`http://localhost:3000`** 접속.
 
-> 개발 중 자동 재시작이 필요하면 `npm run dev` (`node --watch`).
+`package.json` 스크립트:
+
+| 명령 | 설명 |
+|------|------|
+| `npm start` | 서버 기동 (`node server/index.js`) |
+| `npm run dev` | 코드 변경 시 자동 재시작 (`node --watch`) |
+| `npm run test:provider` | Claude 연결 점검 ("1+1은?" 응답 출력) |
 
 ---
 
@@ -113,7 +145,7 @@ PORT=3000
 연결 점검:
 
 ```bash
-PROVIDER=code node scripts/test-provider.js   # "1+1은?" 응답이 출력되면 정상
+PROVIDER=code npm run test:provider   # "1+1은?" 응답이 출력되면 정상
 ```
 
 ---
@@ -162,6 +194,18 @@ PROVIDER=code node scripts/test-provider.js   # "1+1은?" 응답이 출력되면
 - **Anthropic 연결 필수**: 변환·해석은 Claude 호출에 의존합니다. `code` 모드는 Claude Code CLI 로그인이, `api` 모드는 유효한 `ANTHROPIC_API_KEY`가 있어야 동작합니다.
 - **동시 호출 제한**: 폴더 일괄 변환은 rate limit 방지를 위해 동시 3건으로 직렬화됩니다.
 - **노하우 베이스는 다운로드 전용**: 보안상 업로드(임의 `SKILL.md` 주입)는 제공하지 않습니다.
+
+---
+
+## 트러블슈팅
+
+| 증상 | 원인 / 해결 |
+|------|-------------|
+| 변환 시 `claude -p` **401 Unauthorized** | CLI 로그인이 만료/해제된 상태. 터미널에서 대화형 `claude` 실행 후 `/login` 으로 재로그인하세요. (`PROVIDER=code` 모드) |
+| 변환이 계속 실패 / 응답 없음 | `npm run test:provider` 로 Claude 연결부터 점검. `code` 모드는 CLI 로그인, `api` 모드는 `ANTHROPIC_API_KEY` 확인. |
+| `code` 모드인데 구독이 아니라 API로 청구됨 | 환경에 `ANTHROPIC_API_KEY` 가 남아 있으면 안 됨. `code` 모드는 spawn 시 키를 제거하지만, 셸 전역 export 등은 `.env` 분리 권장. |
+| 에디터(Monaco)가 안 뜸 | `npm install` 로 `monaco-editor` 가 받아졌는지 확인. 로컬 `/vendor/monaco` 서빙이라 CDN 차단과 무관. |
+| 포트 충돌 (`EADDRINUSE`) | 다른 프로세스가 3000 점유. `.env` 의 `PORT` 변경 또는 점유 프로세스 종료. |
 
 ---
 
