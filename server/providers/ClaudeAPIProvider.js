@@ -9,7 +9,7 @@ class ClaudeAPIProvider extends ClaudeProvider {
   constructor() {
     super();
     this.client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
-    this.model = process.env.CLAUDE_MODEL || 'claude-opus-4-7';
+    this.model = process.env.CLAUDE_MODEL || 'claude-sonnet-4-6';
   }
 
   async send(prompt, options = {}) {

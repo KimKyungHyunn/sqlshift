@@ -169,7 +169,7 @@ PROVIDER=code npm run test:provider   # "1+1은?" 응답이 출력되면 정상
 | 변환 지침 | `TINYINT(1)` 로 변환하고, 0/1 의미를 주석으로 부착 |
 | 주의사항 | 기존 데이터에 `Y`/`N` 문자열이 섞여 있는지 검토 필요 |
 
-규칙은 `server/skill/SKILL.md`에 사람이 읽을 수 있는 마크다운으로 저장되며, 변환 시점에 자동 로드됩니다.
+규칙은 `server/knowhow/KNOWHOW.md`에 사람이 읽을 수 있는 마크다운으로 저장되며, 변환 시점에 자동 로드됩니다.
 
 ---
 
@@ -182,7 +182,7 @@ PROVIDER=code npm run test:provider   # "1+1은?" 응답이 출력되면 정상
 | `POST` | `/api/explain` | EXPLAIN 결과 해석 |
 | `GET` | `/api/skill` | 노하우 룰 목록 |
 | `POST` / `PUT` / `DELETE` | `/api/skill[/:index]` | 룰 추가 / 수정 / 삭제 |
-| `GET` | `/api/skill/download` | 현재 `SKILL.md` 다운로드 |
+| `GET` | `/api/skill/download` | 현재 `KNOWHOW.md` 다운로드 |
 | `GET` | `/api/health` | 헬스체크 (현재 Provider 표시) |
 
 ---

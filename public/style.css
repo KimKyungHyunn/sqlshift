@@ -721,7 +721,7 @@ body {
 }
 
 /* ───────── 사용자 룰 토글 (3단계: 단건/폴더 toolbar 의 ON/OFF 스위치) ─────────
-   ON 일 때 변환 요청 body 에 applySkill:true 를 보내 SKILL.md 룰을 프롬프트 주입.
+   ON 일 때 변환 요청 body 에 applySkill:true 를 보내 KNOWHOW.md 룰을 프롬프트 주입.
    ON 강조: 트랙 네이비 색 + 텍스트 굵게 + 칩 배경 살짝 — "지금 룰 적용 중" 명확히. */
 .skill-toggle {
   display: inline-flex;

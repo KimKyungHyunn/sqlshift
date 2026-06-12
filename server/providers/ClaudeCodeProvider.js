@@ -20,7 +20,8 @@ class ClaudeCodeProvider extends ClaudeProvider {
       delete env.ANTHROPIC_AUTH_TOKEN;
 
       const args = ['-p', '--output-format', 'json'];
-      if (options.model) args.push('--model', options.model);
+      const model = options.model || process.env.CLAUDE_MODEL || 'claude-sonnet-4-6';
+      args.push('--model', model);
 
       const child = spawn('claude', args, {
         env,

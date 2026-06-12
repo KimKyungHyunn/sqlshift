@@ -770,7 +770,7 @@ modeBatchBtn.addEventListener('click', () => setMode('batch'));
 modeExplainBtn.addEventListener('click', () => setMode('explain'));
 modeKnowhowBtn.addEventListener('click', () => {
   setMode('knowhow');
-  // 첫 진입 시에만 fetch (캐시). 데모 중 SKILL.md 수정 후 다시 보려면 새로고침.
+  // 첫 진입 시에만 fetch (캐시). 데모 중 KNOWHOW.md 수정 후 다시 보려면 새로고침.
   if (!knowhowLoaded) loadKnowhow();
 });
 
@@ -1427,7 +1427,7 @@ if (batchResultsBody) {
 
 // ═══════════════════════════════════════════════════════════════
 // 노하우 베이스 모드 (1단계: 읽기 전용 표시)
-// GET /api/skill 호출 → SKILL.md 파싱 결과 카드로 렌더.
+// GET /api/skill 호출 → KNOWHOW.md 파싱 결과 카드로 렌더.
 // 2단계에서 편집/추가/삭제, 3단계에서 변환 프롬프트 주입.
 // ═══════════════════════════════════════════════════════════════
 
@@ -1603,7 +1603,7 @@ async function submitKnowhowForm() {
 }
 
 async function deleteKnowhow(idx, ruleName) {
-  if (!window.confirm(`"${ruleName}" 규칙을 삭제하시겠습니까?\n이 작업은 SKILL.md 에 즉시 반영됩니다.`)) {
+  if (!window.confirm(`"${ruleName}" 규칙을 삭제하시겠습니까?\n이 작업은 KNOWHOW.md 에 즉시 반영됩니다.`)) {
     return;
   }
   knowhowStatusEl.textContent = '삭제 중…';
@@ -1627,13 +1627,13 @@ async function deleteKnowhow(idx, ruleName) {
 if (knowhowAddBtn) {
   knowhowAddBtn.addEventListener('click', () => openKnowhowForm('add'));
 }
-// 다운로드 — GET /api/skill/download 를 fetch → Blob 으로 받아 저장.
+// 다운로드 — GET /api/skill/download 를 fetch → Blob 으로 받아 저장 (KNOWHOW.md).
 // 검증 포함: 응답이 OK 가 아니거나 HTML(라우트 404 폴백 등)이면 저장하지 않고 에러만 표시
 // → 이전처럼 "download.html"(서버 HTML 응답)을 그대로 저장하는 사고 방지.
 if (knowhowDownloadBtn) {
   knowhowDownloadBtn.addEventListener('click', async () => {
     knowhowDownloadBtn.disabled = true;
-    knowhowStatusEl.textContent = 'SKILL.md 다운로드 중…';
+    knowhowStatusEl.textContent = 'KNOWHOW.md 다운로드 중…';
     try {
       const resp = await fetch('/api/skill/download');
       const ct = resp.headers.get('content-type') || '';
@@ -1697,3 +1697,92 @@ if (knowhowCardsEl) {
     }
   });
 }
+
+// ═══════════════════════════════════════════════════════════════
+// /api/render polling — 터미널의 Skill 푸시를 UI 가 자동 반영.
+// 2초 주기로 GET /api/render/latest 를 폴링. 204 면 패스, 새 receivedAt 만 처리.
+// ═══════════════════════════════════════════════════════════════
+
+const RENDER_POLL_MS = 2000;
+let lastRenderReceivedAt = null;
+
+function normalizeBatchFile(f) {
+  // CLI 푸시(`file`, `result.*`) vs 업로드 라우트(`filename`, top-level) 양쪽 모두 수용.
+  const r = f.result || {};
+  return {
+    filename: f.filename || f.file || '',
+    status: f.status || 'ok',
+    difficulty: f.difficulty || r.difficulty,
+    warnings: f.warnings || r.warnings || [],
+    mappings: f.mappings || r.mappings || [],
+    converted: f.converted ?? r.converted ?? '',
+    error: f.error,
+  };
+}
+
+function applySinglePayload(payload) {
+  if (!sourceEditor || !resultEditor) return;
+  setMode('single');
+  if (payload.type && (payload.type === 'sql' || payload.type === 'xml')) {
+    typeEl.value = payload.type;
+    const lang = langForType();
+    monaco.editor.setModelLanguage(sourceEditor.getModel(), lang);
+    monaco.editor.setModelLanguage(resultEditor.getModel(), lang);
+  }
+  if (singleSkillToggle && typeof payload.appliedRules === 'boolean') {
+    singleSkillToggle.checked = payload.appliedRules;
+    syncSinglePipeRule();
+  }
+  sourceEditor.setValue(payload.source || '');
+  const r = payload.result || {};
+  clearHighlights();
+  resultEditor.setValue(r.converted || '');
+  showDifficulty(r.difficulty);
+  showWarnings(r.warnings || []);
+  try {
+    applyHighlights(r.mappings || []);
+  } catch (e) {
+    console.error('하이라이트 적용 실패(polling):', e);
+    currentMappings = Array.isArray(r.mappings) ? r.mappings : [];
+  }
+  copyBtn.disabled = !r.converted;
+  setStatus(`Skill 푸시 반영 (변경 ${currentMappings.length}건)`);
+}
+
+function applyBatchPayload(payload) {
+  setMode('batch');
+  if (batchSkillToggle && typeof payload.appliedRules === 'boolean') {
+    batchSkillToggle.checked = payload.appliedRules;
+    syncBatchPipeRule();
+  }
+  const files = Array.isArray(payload.files) ? payload.files.map(normalizeBatchFile) : [];
+  batchResults = {
+    summary: payload.summary || { total: files.length, easy: 0, medium: 0, hard: 0, failed: 0 },
+    files,
+    report: payload.report || '',
+  };
+  renderBatchResults();
+  batchDownloadBtn.disabled = files.length === 0;
+  const s = batchResults.summary;
+  setBatchStatus(
+    `Skill 푸시 반영 — 총 ${s.total} · Easy ${s.easy || 0} · Medium ${s.medium || 0} · Hard ${s.hard || 0} · 실패 ${s.failed || 0}`
+  );
+}
+
+async function pollRenderLatest() {
+  try {
+    const resp = await fetch('/api/render/latest', { cache: 'no-store' });
+    if (resp.status === 204) return;
+    if (!resp.ok) return;
+    const data = await resp.json();
+    if (!data || !data.receivedAt || data.receivedAt === lastRenderReceivedAt) return;
+    lastRenderReceivedAt = data.receivedAt;
+    const payload = data.payload || {};
+    if (payload.mode === 'single') applySinglePayload(payload);
+    else if (payload.mode === 'batch') applyBatchPayload(payload);
+  } catch {
+    // 네트워크 일시 오류는 조용히 무시 (다음 tick 재시도)
+  }
+}
+
+setInterval(pollRenderLatest, RENDER_POLL_MS);

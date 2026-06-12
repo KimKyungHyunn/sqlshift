@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 연락처 포맷 조회 매퍼 -->
+<mapper namespace="demo.PhoneFormatMapper">
+  <!-- [MIGRATED 2026 by SQLShift] Oracle to Aurora MySQL -->
+  <!-- 휴대폰 앞자리 추출 -->
+  <select id="selectPhonePrefix" resultType="map">
+    SELECT
+      USER_ID,
+      CONCAT(LEFT(PHONE, 3), '-****-', RIGHT(PHONE, 4)) AS PHONE_PREFIX,
+      IFNULL(NICKNAME, USER_NAME)   AS DISPLAY_NAME
+    FROM TB_USER
+    WHERE PHONE IS NOT NULL
+  </select>
+</mapper>

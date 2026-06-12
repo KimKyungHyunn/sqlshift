@@ -74,7 +74,7 @@ async function convertSource({ source, type, applySkill = false }) {
     const rules = await loadSkillRules();
     skillSection = buildSkillPromptSection(rules);
   }
-  const prompt = buildConversionPrompt({ source, type: inputType, skillSection });
+  const prompt = await buildConversionPrompt({ source, type: inputType, skillSection });
 
   // 1차 호출
   let raw = await provider.send(prompt, { maxTokens: 4096 });

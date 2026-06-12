@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 사용자 페이징 조회 매퍼 (검색조건 동적) -->
+<mapper namespace="demo.UserPagingMapper">
+  <!-- [MIGRATED 2026 by SQLShift] Oracle to Aurora MySQL -->
+  <select id="selectUserPaging" parameterType="map" resultType="map">
+    SELECT
+      USER_ID, USER_NAME,
+      CONCAT(LEFT(SUBSTRING_INDEX(EMAIL,'@',1), 2), '****@', SUBSTRING_INDEX(EMAIL,'@',-1)) AS EMAIL,
+      DEPT_ID, REG_DT
+    FROM TB_USER
+    WHERE deleted_at IS NULL
+    <if test="searchName != null and searchName != ''">
+      AND USER_NAME LIKE CONCAT('%', #{searchName}, '%')
+    </if>
+    <if test="deptId != null">
+      AND DEPT_ID = #{deptId}
+    </if>
+    ORDER BY REG_DT DESC
+    LIMIT #{pageSize} OFFSET #{startRow}
+  </select>
+</mapper>
