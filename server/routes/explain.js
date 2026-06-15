@@ -78,7 +78,7 @@ router.post('/explain', async (req, res) => {
 
   try {
     const provider = getProvider();
-    const prompt = buildExplainPrompt({ plan });
+    const prompt = await buildExplainPrompt({ plan });
 
     // 1차 호출
     let raw = await provider.send(prompt, { maxTokens: 2048 });

@@ -29,13 +29,8 @@
         <option value="sql">SQL</option>
         <option value="mybatis">MyBatis (XML)</option>
       </select>
-      <button id="convertBtn" disabled>변환</button>
-      <button id="copyBtn" disabled>복사</button>
-      <label class="skill-toggle" title="SKILL.md 의 사용자 규칙을 변환 프롬프트에 주입 (OFF 면 기본 변환)">
-        <input id="singleSkillToggle" type="checkbox" />
-        <span class="skill-toggle-track"></span>
-        <span class="skill-toggle-text">사용자 룰</span>
-      </label>
+      <button id="convertBtn" disabled>변환 (OFF / ON 동시)</button>
+      <button id="copyBtn" disabled>ON 결과 복사</button>
       <span id="status" class="status">에디터 로딩 중...</span>
     </section>
 
@@ -43,21 +38,39 @@
          변환 로직/색칠과 무관 — toolbar 아래 얇은 한 줄, 변환 시 순차 점등 연출. -->
     <div class="pipeline-strip" id="pipeSingle" aria-hidden="true"></div>
 
-    <main class="panels">
+    <main class="panels panels-3col">
       <div class="panel">
         <div class="panel-head">Oracle</div>
         <div id="source" class="editor"></div>
       </div>
       <div class="panel">
         <div class="panel-head">
-          Aurora MySQL
-          <span id="difficulty" class="badge" hidden></span>
+          Aurora MySQL · 룰 OFF
+          <span id="difficultyOff" class="badge" hidden></span>
+          <span id="warnCountOff" class="warn-count" hidden></span>
         </div>
-        <!-- editor-stage: Monaco 와 skeleton 오버레이를 같은 박스에 겹쳐 두기 위한 래퍼 -->
-        <div class="editor-stage">
-          <div id="result" class="editor"></div>
-          <!-- 변환 중에만 표시되는 shimmer placeholder. 로직 변경 아닌 비주얼 후크. -->
-          <div id="resultSkeleton" class="skeleton-overlay" hidden aria-hidden="true">
+        <div class="editor-stage" id="stageOff">
+          <div id="resultOff" class="editor"></div>
+          <div id="resultSkeletonOff" class="skeleton-overlay" hidden aria-hidden="true">
+            <div class="skel-line" style="width:88%"></div>
+            <div class="skel-line" style="width:62%"></div>
+            <div class="skel-line" style="width:80%"></div>
+            <div class="skel-line" style="width:45%"></div>
+            <div class="skel-line" style="width:72%"></div>
+            <div class="skel-line" style="width:55%"></div>
+            <div class="skel-line" style="width:90%"></div>
+          </div>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-head">
+          Aurora MySQL · 룰 ON
+          <span id="difficultyOn" class="badge" hidden></span>
+          <span id="warnCountOn" class="warn-count" hidden></span>
+        </div>
+        <div class="editor-stage" id="stageOn">
+          <div id="resultOn" class="editor"></div>
+          <div id="resultSkeletonOn" class="skeleton-overlay" hidden aria-hidden="true">
             <div class="skel-line" style="width:88%"></div>
             <div class="skel-line" style="width:62%"></div>
             <div class="skel-line" style="width:80%"></div>
@@ -70,9 +83,15 @@
       </div>
     </main>
 
-    <section id="warningsBox" class="warnings" hidden>
-      <div class="warnings-head">⚠ 경고 / 검토 필요</div>
-      <ul id="warnings"></ul>
+    <section class="warnings-grid">
+      <section id="warningsBoxOff" class="warnings" hidden>
+        <div class="warnings-head">⚠ OFF 결과 경고</div>
+        <ul id="warningsOff"></ul>
+      </section>
+      <section id="warningsBoxOn" class="warnings" hidden>
+        <div class="warnings-head">⚠ ON 결과 경고</div>
+        <ul id="warningsOn"></ul>
+      </section>
     </section>
   </div>
 

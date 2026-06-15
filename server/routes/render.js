@@ -14,17 +14,23 @@ let lastRender = null;
 function validatePayload(body) {
   if (!body || typeof body !== 'object') return '본문은 JSON 객체여야 합니다.';
   const { mode } = body;
-  if (mode !== 'single' && mode !== 'batch') {
-    return 'mode 는 "single" 또는 "batch" 여야 합니다.';
+  if (mode !== 'single' && mode !== 'batch' && mode !== 'explain') {
+    return 'mode 는 "single", "batch", "explain" 중 하나여야 합니다.';
   }
   if (mode === 'single') {
     if (typeof body.source !== 'string') return 'single: source(문자열) 필수';
     if (!body.result || typeof body.result.converted !== 'string') {
       return 'single: result.converted(문자열) 필수';
     }
-  } else {
+  } else if (mode === 'batch') {
     if (!body.summary || typeof body.summary !== 'object') return 'batch: summary 필수';
     if (!Array.isArray(body.files)) return 'batch: files(배열) 필수';
+  } else {
+    // explain
+    if (typeof body.plan !== 'string') return 'explain: plan(문자열) 필수';
+    if (!body.result || typeof body.result.interpretation !== 'string') {
+      return 'explain: result.interpretation(문자열) 필수';
+    }
   }
   return null;
 }

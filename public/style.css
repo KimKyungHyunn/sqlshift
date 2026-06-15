@@ -255,6 +255,28 @@ body {
 }
 
 /* ───────────────────────── Single mode panels ───────────────────────── */
+/* 3컬럼(원본 | OFF | ON) 모드 — 원본은 약간 좁게, 결과 둘은 동일 폭으로. */
+.panels-3col .panel:first-child { flex: 0.85; }
+.panels-3col .panel:nth-child(2),
+.panels-3col .panel:nth-child(3) { flex: 1; }
+.warn-count {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: var(--r-pill);
+  background: rgba(255, 159, 67, 0.15);
+  color: #d4751a;
+  font-weight: 600;
+}
+.warnings-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  padding: 0 24px 16px;
+}
+.warnings-grid .warnings { margin: 0; }
+@media (max-width: 900px) {
+  .warnings-grid { grid-template-columns: 1fr; }
+}
 .panels {
   display: flex;
   gap: 16px;

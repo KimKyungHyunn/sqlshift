@@ -7,17 +7,22 @@ const typeEl = $('type');
 const convertBtn = $('convertBtn');
 const copyBtn = $('copyBtn');
 const statusEl = $('status');
-const difficultyEl = $('difficulty');
-const warningsBox = $('warningsBox');
-const warningsEl = $('warnings');
+const difficultyOffEl = $('difficultyOff');
+const difficultyOnEl  = $('difficultyOn');
+const warnCountOffEl  = $('warnCountOff');
+const warnCountOnEl   = $('warnCountOn');
+const warningsBoxOff  = $('warningsBoxOff');
+const warningsBoxOn   = $('warningsBoxOn');
+const warningsOffEl   = $('warningsOff');
+const warningsOnEl    = $('warningsOn');
 const hlStyleEl = $('hl-styles');
-const singleSkillToggle = $('singleSkillToggle'); // 3단계 사용자 룰 토글 (단건)
-const batchSkillToggle  = $('batchSkillToggle');  // 3단계 사용자 룰 토글 (폴더)
+const batchSkillToggle  = $('batchSkillToggle');  // 3단계 사용자 룰 토글 (폴더 모드에서만 유효)
 
 const LINE_FALLBACK_THRESHOLD = 20; // mapping이 이보다 많으면 라인 단위 폴백
 
 let sourceEditor = null;
-let resultEditor = null;
+let resultEditorOff = null; // 룰 OFF 결과 — 하이라이트/매핑 없음
+let resultEditorOn  = null; // 룰 ON 결과 — 하이라이트/매핑 적용
 let srcDecorations = []; // 이전 decoration id 보관
 let dstDecorations = [];
 let currentMappings = []; // 호버 provider가 참조
@@ -51,27 +56,32 @@ function langForType() {
   return typeEl.value === 'mybatis' ? 'xml' : 'sql';
 }
 
-function showDifficulty(level) {
-  if (!level) {
-    difficultyEl.hidden = true;
-    return;
-  }
-  difficultyEl.hidden = false;
-  difficultyEl.textContent = `난이도: ${level}`;
-  difficultyEl.className = `badge ${level}`;
+function showDifficulty(level, lane /* 'off' | 'on' */) {
+  const el = lane === 'off' ? difficultyOffEl : difficultyOnEl;
+  if (!el) return;
+  if (!level) { el.hidden = true; return; }
+  el.hidden = false;
+  el.textContent = `난이도: ${level}`;
+  el.className = `badge ${level}`;
 }
 
-function showWarnings(warnings) {
-  warningsEl.innerHTML = '';
-  if (!warnings || warnings.length === 0) {
-    warningsBox.hidden = true;
-    return;
+function showWarnings(warnings, lane /* 'off' | 'on' */) {
+  const box = lane === 'off' ? warningsBoxOff : warningsBoxOn;
+  const list = lane === 'off' ? warningsOffEl : warningsOnEl;
+  const count = lane === 'off' ? warnCountOffEl : warnCountOnEl;
+  if (!box || !list) return;
+  list.innerHTML = '';
+  const n = (warnings && warnings.length) || 0;
+  if (count) {
+    if (n > 0) { count.hidden = false; count.textContent = `⚠ ${n}`; }
+    else count.hidden = true;
   }
-  warningsBox.hidden = false;
+  if (n === 0) { box.hidden = true; return; }
+  box.hidden = false;
   for (const w of warnings) {
     const li = document.createElement('li');
     li.textContent = w;
-    warningsEl.appendChild(li);
+    list.appendChild(li);
   }
 }
 
@@ -134,14 +144,14 @@ function clearHighlights() {
   srcRanges = [];
   dstRanges = [];
   if (sourceEditor) srcDecorations = sourceEditor.deltaDecorations(srcDecorations, []);
-  if (resultEditor) dstDecorations = resultEditor.deltaDecorations(dstDecorations, []);
+  if (resultEditorOn) dstDecorations = resultEditorOn.deltaDecorations(dstDecorations, []);
 }
 
 function applyHighlights(mappings) {
   currentMappings = Array.isArray(mappings) ? mappings : [];
   const lineFallback = currentMappings.length > LINE_FALLBACK_THRESHOLD;
   const srcModel = sourceEditor.getModel();
-  const dstModel = resultEditor.getModel();
+  const dstModel = resultEditorOn.getModel();
   // 양쪽 모델에서 텍스트를 직접 찾아 실제 범위를 해소 → 호버도 같은 범위를 재사용
   srcRanges = resolveRanges(srcModel, currentMappings, 'src');
   dstRanges = resolveRanges(dstModel, currentMappings, 'dst');
@@ -149,7 +159,7 @@ function applyHighlights(mappings) {
     srcDecorations,
     buildDecorations(srcModel, srcRanges, lineFallback)
   );
-  dstDecorations = resultEditor.deltaDecorations(
+  dstDecorations = resultEditorOn.deltaDecorations(
     dstDecorations,
     buildDecorations(dstModel, dstRanges, lineFallback)
   );
@@ -160,9 +170,9 @@ function applyHighlights(mappings) {
 function mappingNoteAt(model, position) {
   // 단건 모드의 모델일 때만 응답. 폴더 비교 모달은 자체 hover provider 를 따로 등록함
   // (이 가드 없으면 모달 hover 시 단건 모드의 stale dstRanges 와 우연 매칭 가능).
-  if (!sourceEditor || !resultEditor) return null;
+  if (!sourceEditor || !resultEditorOn) return null;
   const srcModel = sourceEditor.getModel();
-  const dstModel = resultEditor.getModel();
+  const dstModel = resultEditorOn.getModel();
   if (model !== srcModel && model !== dstModel) return null;
   const offset = model.getOffsetAt(position);
   const isSource = model === srcModel;
@@ -204,26 +214,35 @@ function setBtnLoading(btn, on, loadingText) {
   }
 }
 
-const resultSkeletonEl = document.getElementById('resultSkeleton');
-const resultStageEl = resultSkeletonEl ? resultSkeletonEl.closest('.editor-stage') : null;
-const RESULT_ENTER_MS = 700; // CSS animation 의 가장 긴 keyframe duration + delay 와 일치
-function showResultSkeleton() { if (resultSkeletonEl) resultSkeletonEl.hidden = false; }
-function hideResultSkeleton() {
-  if (!resultSkeletonEl) return;
-  if (resultSkeletonEl.hidden) return; // 이미 숨겨져 있으면 no-op (애니메이션 재발동 회피)
-  resultSkeletonEl.hidden = true;
-  // 결과/하이라이트 fade-in 트리거 (애니메이션만 — 색·위치 계산엔 일절 개입 안 함).
-  // 클래스 제거 → reflow → 다시 부여 → 일정 시간 뒤 제거. 이 패턴이 있어야 두 번째 변환에서도 재발동.
-  if (resultStageEl) resultStageEl.classList.remove('result-entering');
-  document.body.classList.remove('results-entering');
-  // 강제 reflow (브라우저가 두 클래스 토글을 한 프레임으로 합치는 걸 방지)
+// OFF/ON 각각의 skeleton + stage 를 함께 다루는 헬퍼.
+const resultSkeletonElOff = document.getElementById('resultSkeletonOff');
+const resultSkeletonElOn  = document.getElementById('resultSkeletonOn');
+const resultStageElOff = resultSkeletonElOff ? resultSkeletonElOff.closest('.editor-stage') : null;
+const resultStageElOn  = resultSkeletonElOn  ? resultSkeletonElOn.closest('.editor-stage')  : null;
+const RESULT_ENTER_MS = 700;
+function showResultSkeleton(lane) {
+  if (!lane || lane === 'off') { if (resultSkeletonElOff) resultSkeletonElOff.hidden = false; }
+  if (!lane || lane === 'on')  { if (resultSkeletonElOn)  resultSkeletonElOn.hidden  = false; }
+}
+function _hideOne(skelEl, stageEl) {
+  if (!skelEl) return;
+  if (skelEl.hidden) return;
+  skelEl.hidden = true;
+  if (stageEl) stageEl.classList.remove('result-entering');
   void document.body.offsetWidth;
-  if (resultStageEl) resultStageEl.classList.add('result-entering');
-  document.body.classList.add('results-entering');
-  setTimeout(() => {
-    if (resultStageEl) resultStageEl.classList.remove('result-entering');
+  if (stageEl) stageEl.classList.add('result-entering');
+  setTimeout(() => { if (stageEl) stageEl.classList.remove('result-entering'); }, RESULT_ENTER_MS);
+}
+function hideResultSkeleton(lane) {
+  if (!lane || lane === 'off') _hideOne(resultSkeletonElOff, resultStageElOff);
+  if (!lane || lane === 'on')  _hideOne(resultSkeletonElOn,  resultStageElOn);
+  // 전역 body 클래스 (하이라이트 fade-in 트리거) — 한 번만
+  if (!lane || lane === 'on') {
     document.body.classList.remove('results-entering');
-  }, RESULT_ENTER_MS);
+    void document.body.offsetWidth;
+    document.body.classList.add('results-entering');
+    setTimeout(() => document.body.classList.remove('results-entering'), RESULT_ENTER_MS);
+  }
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -278,8 +297,8 @@ function typeOutTo(editor, fullText) {
 
 // 변환 중 우측 패널 외곽 네온 펄스 토글 (CSS 의 .editor-stage.processing::after)
 function setEditorPulse(on) {
-  if (!resultStageEl) return;
-  resultStageEl.classList.toggle('processing', !!on);
+  if (resultStageElOff) resultStageElOff.classList.toggle('processing', !!on);
+  if (resultStageElOn)  resultStageElOn.classList.toggle('processing', !!on);
 }
 
 // 새로 생긴 hl-* span 들의 fade-in 재발동.
@@ -555,18 +574,24 @@ const singlePipe = makePipeline(document.getElementById('pipeSingle'));
 const batchPipe = makePipeline(document.getElementById('pipeBatch'));
 const explainPipe = makePipeline(document.getElementById('pipeExplain')); // 사용자 룰 없음 → 뱃지 안 켬
 
-// 사용자 룰 토글 ↔ 파이프라인 '+사용자 룰' 뱃지 동기화 (초기 상태 + 변경 시)
-function syncSinglePipeRule() {
-  singlePipe.setRule(!!(singleSkillToggle && singleSkillToggle.checked));
-}
+// 폴더 모드만 사용자 룰 토글이 살아있음. 단건은 항상 OFF/ON 둘 다 호출.
 function syncBatchPipeRule() {
   batchPipe.setRule(!!(batchSkillToggle && batchSkillToggle.checked));
 }
-if (singleSkillToggle) singleSkillToggle.addEventListener('change', syncSinglePipeRule);
 if (batchSkillToggle) batchSkillToggle.addEventListener('change', syncBatchPipeRule);
-syncSinglePipeRule();
 syncBatchPipeRule();
+singlePipe.setRule(true); // 단건은 항상 ON 결과를 포함 → 뱃지 상시 표시
 
+
+async function fetchConvert(source, applySkill) {
+  const resp = await fetch('/api/convert', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ source, type: typeEl.value, applySkill }),
+  });
+  const data = await resp.json();
+  return { ok: resp.ok, status: resp.status, data };
+}
 
 async function convert() {
   const source = sourceEditor.getValue();
@@ -577,68 +602,76 @@ async function convert() {
 
   convertBtn.disabled = true;
   copyBtn.disabled = true;
-  setStatus('변환 중...');
-  resultEditor.setValue('');
+  setStatus('OFF/ON 동시 변환 중...');
+  resultEditorOff.setValue('');
+  resultEditorOn.setValue('');
   clearHighlights();
-  showDifficulty(null);
-  showWarnings([]);
-  // 비주얼 후크 (로직 변경 없음): 버튼 스피너 + 우측 패널 shimmer + 외곽 네온 펄스
-  setBtnLoading(convertBtn, true, 'AI 변환 중...');
+  showDifficulty(null, 'off'); showDifficulty(null, 'on');
+  showWarnings([], 'off');     showWarnings([], 'on');
+  setBtnLoading(convertBtn, true, 'OFF/ON 동시 변환 중...');
   showResultSkeleton();
   setEditorPulse(true);
-  // 파이프라인 띠 점등 연출 시작 (표시 레이어 — fetch 와 독립적으로 진행)
-  syncSinglePipeRule();
   singlePipe.begin();
 
-  try {
-    const resp = await fetch('/api/convert', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        source,
-        type: typeEl.value,
-        applySkill: !!(singleSkillToggle && singleSkillToggle.checked), // 3단계 사용자 룰 토글
-      }),
-    });
-    const data = await resp.json();
+  // OFF/ON 을 병렬 호출. allSettled 로 한쪽 실패해도 다른 쪽은 표시.
+  const [offRes, onRes] = await Promise.allSettled([
+    fetchConvert(source, false),
+    fetchConvert(source, true),
+  ]);
 
-    if (!resp.ok) {
-      singlePipe.abort(); // 실패 → 띠 idle 복귀
-      setStatus(`오류: ${data.error || resp.status}`);
-      return;
-    }
+  // OFF 결과 렌더
+  if (offRes.status === 'fulfilled' && offRes.value.ok) {
+    const d = offRes.value.data;
+    hideResultSkeleton('off');
+    showDifficulty(d.difficulty, 'off');
+    showWarnings(d.warnings || [], 'off');
+    await typeOutTo(resultEditorOff, d.converted || '');
+  } else {
+    hideResultSkeleton('off');
+    const errMsg = offRes.status === 'fulfilled'
+      ? `[OFF 오류] ${offRes.value.data.error || offRes.value.status}`
+      : `[OFF 요청 실패] ${offRes.reason.message}`;
+    resultEditorOff.setValue(errMsg);
+  }
 
-    // 실제 응답 도착 → 파이프라인의 남은 단계(파싱→결과)를 마저 점등
+  // ON 결과 렌더 (+ 하이라이트)
+  let mappingCount = 0;
+  if (onRes.status === 'fulfilled' && onRes.value.ok) {
+    const d = onRes.value.data;
     singlePipe.responded();
-
-    // 결과 표시 파이프라인 (비주얼 5단계):
-    //   skeleton OFF → 타이핑 연출(typeOutTo) → applyHighlights (색칠 로직 그대로) → 하이라이트 fade-in
-    // ※ applyHighlights / resolveRanges / deltaDecorations 함수 본문 무수정.
-    //    setValue 의 최종 텍스트도 기존과 완전 동일 (typeOutTo 가 마지막에 setValue(fullText) 호출).
-    hideResultSkeleton();
-    // 난이도/경고를 먼저 렌더 → 하이라이트에서 문제가 생겨도 영향 없도록 격리
-    showDifficulty(data.difficulty);
-    showWarnings(data.warnings);
-    copyBtn.disabled = !data.converted;
-    await typeOutTo(resultEditor, data.converted || '');
+    hideResultSkeleton('on');
+    showDifficulty(d.difficulty, 'on');
+    showWarnings(d.warnings || [], 'on');
+    copyBtn.disabled = !d.converted;
+    await typeOutTo(resultEditorOn, d.converted || '');
     try {
-      applyHighlights(data.mappings);
+      applyHighlights(d.mappings);
     } catch (e) {
       console.error('하이라이트 적용 실패:', e);
-      currentMappings = Array.isArray(data.mappings) ? data.mappings : [];
+      currentMappings = Array.isArray(d.mappings) ? d.mappings : [];
     }
     triggerHighlightFadeIn();
-    setStatus(`완료 (변경 ${currentMappings.length}건)`);
-  } catch (e) {
-    singlePipe.abort(); // 네트워크/예외 → 띠 idle 복귀
-    setStatus(`요청 실패: ${e.message}`);
-  } finally {
-    convertBtn.disabled = false;
-    // 비주얼 후크 해제 (성공 경로에선 hideResultSkeleton 이 가드로 no-op)
-    setBtnLoading(convertBtn, false);
-    hideResultSkeleton();
-    setEditorPulse(false);
+    mappingCount = currentMappings.length;
+  } else {
+    singlePipe.abort();
+    hideResultSkeleton('on');
+    const errMsg = onRes.status === 'fulfilled'
+      ? `[ON 오류] ${onRes.value.data.error || onRes.value.status}`
+      : `[ON 요청 실패] ${onRes.reason.message}`;
+    resultEditorOn.setValue(errMsg);
   }
+
+  // 상태 문구
+  const offOk = offRes.status === 'fulfilled' && offRes.value.ok;
+  const onOk  = onRes.status === 'fulfilled' && onRes.value.ok;
+  if (offOk && onOk) setStatus(`완료 — OFF/ON 비교 (ON 매핑 ${mappingCount}건)`);
+  else if (onOk)     setStatus(`ON 완료 · OFF 실패`);
+  else if (offOk)    setStatus(`OFF 완료 · ON 실패`);
+  else               setStatus(`OFF/ON 모두 실패`);
+
+  convertBtn.disabled = false;
+  setBtnLoading(convertBtn, false);
+  setEditorPulse(false);
 }
 
 // ---- Monaco 부트스트랩 (로컬 서빙 — CDN 차단망 대비) ----
@@ -673,7 +706,13 @@ require(['vs/editor/editor.main'], () => {
     language: langForType(),
   });
 
-  resultEditor = monaco.editor.create($('result'), {
+  resultEditorOff = monaco.editor.create($('resultOff'), {
+    ...common,
+    value: '',
+    language: langForType(),
+    readOnly: true,
+  });
+  resultEditorOn = monaco.editor.create($('resultOn'), {
     ...common,
     value: '',
     language: langForType(),
@@ -683,11 +722,12 @@ require(['vs/editor/editor.main'], () => {
   registerHover('sql');
   registerHover('xml');
 
-  // 입력 유형 변경 시 양쪽 언어 전환
+  // 입력 유형 변경 시 세 에디터 모두 언어 전환
   typeEl.addEventListener('change', () => {
     const lang = langForType();
     monaco.editor.setModelLanguage(sourceEditor.getModel(), lang);
-    monaco.editor.setModelLanguage(resultEditor.getModel(), lang);
+    monaco.editor.setModelLanguage(resultEditorOff.getModel(), lang);
+    monaco.editor.setModelLanguage(resultEditorOn.getModel(), lang);
   });
 
   convertBtn.disabled = false;
@@ -698,7 +738,7 @@ convertBtn.addEventListener('click', convert);
 
 copyBtn.addEventListener('click', async () => {
   try {
-    await navigator.clipboard.writeText(resultEditor.getValue());
+    await navigator.clipboard.writeText(resultEditorOn.getValue());
     setStatus('복사됨');
   } catch {
     setStatus('복사 실패 (브라우저 권한 확인)');
@@ -761,7 +801,8 @@ function setMode(mode) {
   if (mode === 'single') {
     requestAnimationFrame(() => {
       if (sourceEditor) sourceEditor.layout();
-      if (resultEditor) resultEditor.layout();
+      if (resultEditorOff) resultEditorOff.layout();
+      if (resultEditorOn) resultEditorOn.layout();
     });
   }
 }
@@ -1721,32 +1762,37 @@ function normalizeBatchFile(f) {
 }
 
 function applySinglePayload(payload) {
-  if (!sourceEditor || !resultEditor) return;
+  // 단건 폴링: payload.appliedRules 에 따라 OFF 또는 ON 패널 하나만 갱신.
+  // 반대편 패널은 기존 값 유지 (사용자가 두 번 푸시하면 OFF/ON 양쪽이 채워짐).
+  if (!sourceEditor || !resultEditorOff || !resultEditorOn) return;
   setMode('single');
   if (payload.type && (payload.type === 'sql' || payload.type === 'xml')) {
     typeEl.value = payload.type;
     const lang = langForType();
     monaco.editor.setModelLanguage(sourceEditor.getModel(), lang);
-    monaco.editor.setModelLanguage(resultEditor.getModel(), lang);
-  }
-  if (singleSkillToggle && typeof payload.appliedRules === 'boolean') {
-    singleSkillToggle.checked = payload.appliedRules;
-    syncSinglePipeRule();
+    monaco.editor.setModelLanguage(resultEditorOff.getModel(), lang);
+    monaco.editor.setModelLanguage(resultEditorOn.getModel(), lang);
   }
   sourceEditor.setValue(payload.source || '');
   const r = payload.result || {};
-  clearHighlights();
-  resultEditor.setValue(r.converted || '');
-  showDifficulty(r.difficulty);
-  showWarnings(r.warnings || []);
-  try {
-    applyHighlights(r.mappings || []);
-  } catch (e) {
-    console.error('하이라이트 적용 실패(polling):', e);
-    currentMappings = Array.isArray(r.mappings) ? r.mappings : [];
+  const lane = payload.appliedRules ? 'on' : 'off';
+  showDifficulty(r.difficulty, lane);
+  showWarnings(r.warnings || [], lane);
+  if (lane === 'on') {
+    clearHighlights();
+    resultEditorOn.setValue(r.converted || '');
+    try {
+      applyHighlights(r.mappings || []);
+    } catch (e) {
+      console.error('하이라이트 적용 실패(polling):', e);
+      currentMappings = Array.isArray(r.mappings) ? r.mappings : [];
+    }
+    copyBtn.disabled = !r.converted;
+    setStatus(`Skill 푸시 반영 (ON · 매핑 ${currentMappings.length}건)`);
+  } else {
+    resultEditorOff.setValue(r.converted || '');
+    setStatus(`Skill 푸시 반영 (OFF)`);
   }
-  copyBtn.disabled = !r.converted;
-  setStatus(`Skill 푸시 반영 (변경 ${currentMappings.length}건)`);
 }
 
 function applyBatchPayload(payload) {
@@ -1769,6 +1815,22 @@ function applyBatchPayload(payload) {
   );
 }
 
+function applyExplainPayload(payload) {
+  // Skill 채팅에서 EXPLAIN 해석 결과를 푸시한 경우. EXPLAIN 탭으로 전환하고 결과 렌더.
+  if (!explainInput || !explainResultsEl) return;
+  setMode('explain');
+  explainInput.value = payload.plan || '';
+  const r = payload.result || {};
+  renderExplain({
+    interpretation: r.interpretation || '',
+    issues: Array.isArray(r.issues) ? r.issues : [],
+    suggestions: Array.isArray(r.suggestions) ? r.suggestions : [],
+  });
+  const issueCount = Array.isArray(r.issues) ? r.issues.length : 0;
+  const sugCount = Array.isArray(r.suggestions) ? r.suggestions.length : 0;
+  setExplainStatus(`Skill 푸시 반영 — 문제점 ${issueCount}건 · 제안 ${sugCount}건`);
+}
+
 async function pollRenderLatest() {
   try {
     const resp = await fetch('/api/render/latest', { cache: 'no-store' });
@@ -1780,6 +1842,7 @@ async function pollRenderLatest() {
     const payload = data.payload || {};
     if (payload.mode === 'single') applySinglePayload(payload);
     else if (payload.mode === 'batch') applyBatchPayload(payload);
+    else if (payload.mode === 'explain') applyExplainPayload(payload);
   } catch {
     // 네트워크 일시 오류는 조용히 무시 (다음 tick 재시도)
   }

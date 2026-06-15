@@ -1,13 +1,14 @@
 ---
 name: sqlshift
 description: >
-  Oracle SQL · MyBatis 매퍼(XML)를 Aurora MySQL 호환 문법으로 변환하고,
+  Oracle SQL · MyBatis 매퍼(XML)를 Aurora MySQL 호환 문법으로 변환한다.
   결과를 로컬 SQLShift 웹앱(localhost:3000/api/render)에 푸시해 시각화한다.
   단건(채팅 붙여넣기/파일 경로)과 폴더 일괄을 지원하며,
   사내 노하우 룰은 `--rules` 플래그 또는 "사내 룰 적용", "팀 컨벤션", "노하우 반영"
   같은 자연어 표현으로 ON 한다.
   "/sqlshift", "Oracle 쿼리 MySQL로 변환", "Aurora로 바꿔줘",
-  "MyBatis 매퍼 변환", "이 SQL 마이그레이션" 등의 요청에서 반드시 트리거하라.
+  "MyBatis 매퍼 변환", "이 SQL 마이그레이션" 등의 변환 요청에서 반드시 트리거하라.
+  EXPLAIN 해석은 별도 스킬 `sqlexplain` (슬래시 커맨드 `/sqlexplain`) 이 담당한다.
   변환만 하고 웹앱 푸시를 생략하는 것은 금지한다
   (서버 미기동 시는 경고 후 변환·저장 단계까지 끝까지 수행).
 ---
@@ -42,13 +43,23 @@ Phase D — 반복  : Step 8 피드백 처리
 
 ### Step 1: 입력 분석
 
-다음 신호 중 하나라도 보이면 이 스킬을 활성화한다.
+이 스킬은 **Oracle SQL · MyBatis XML → Aurora MySQL 변환** 워크플로 전용이다. (EXPLAIN 해석은 별도 스킬 `sqlexplain` 이 담당.)
+
+다음 신호 중 하나라도 보이면 변환 워크플로 활성화.
 
 - 사용자가 `/sqlshift ...` 형태로 명시 호출
 - 메시지에 **Oracle 전용 문법** (`NVL(`, `SYSDATE`, `ROWNUM`, `CONNECT BY`, `(+)`, `PIVOT`, `MERGE INTO`, `||` 결합, `seq.NEXTVAL` 등) + 변환/마이그레이션 의도("MySQL로", "Aurora로", "바꿔", "변환")가 동시에 나타날 때
 - `.sql` / `.xml(MyBatis)` 파일·폴더 경로를 제시하며 변환을 요청할 때
 
-**활성화하지 않는 경우** — 단순 코드 설명·리뷰·튜닝 질문 (변환 의도 없음).
+**`/sqlshift` 호출인데 본문이 MySQL EXPLAIN 형식인 경우** — 변환을 시도하지 말고 다음 메시지를 채팅에 출력한 뒤 종료한다.
+
+```
+⚠ EXPLAIN 결과로 보입니다. 해석은 `/sqlexplain` 을 사용하세요.
+```
+
+EXPLAIN 형식 판정 신호: `id|select_type|table|type|possible_keys|key|...` 표 헤더, `EXPLAIN FORMAT=TREE` 출력의 `-> ` 들여쓰기 트리, 또는 `FORMAT=JSON` 의 `"query_block"` 키.
+
+**활성화하지 않는 경우** — 단순 코드 설명·리뷰 질문 (변환 의도 없음).
 
 ### Step 2: 모드·룰 확정
 
@@ -97,6 +108,12 @@ Phase D — 반복  : Step 8 피드백 처리
 ### Step 4: 변환 + JSON 생성
 
 §B-스키마 의 JSON 객체를 생성한다. **변환 실행** 은 Claude(현재 대화의 모델) 자신이 직접 수행 — 별도 API/서버 호출 없음. (※ 변환 **규칙** 은 아래 SSOT 블록으로 SPA 변환 라우트와 공유한다.)
+
+**single-paste 모드 — OFF/ON 듀얼 변환 (시연용)**
+single-paste 입력에 대해서는 룰 트리거 여부와 무관하게 **OFF 결과·ON 결과 두 벌을 모두 생성**한다. 이는 SPA 좌·우 패널 동시 비교 시연(웹앱이 단건 모드에서 항상 두 패널을 가짐)을 위한 규칙으로, Step 6 에서 두 번 푸시한다.
+- OFF 결과: 룰 미주입. mapping `note` / `warnings` 에 `[사용자룰 N]` 마커 없음.
+- ON 결과: §Step 3 노하우 룰 주입. 적용된 항목에 `[사용자룰 N]` 마커 부착.
+- single-file / batch 모드는 듀얼이 아님 — 룰 트리거에 따라 OFF 또는 ON 한 벌만 생성한다 (디스크 산출물 의미가 달라지므로).
 
 > 아래 §B-규칙·난이도·§B-스키마·§B-팔레트 블록은 **SSOT**다. 웹앱 변환 라우트(`/api/convert`)도 이 블록을 추출해 LLM 프롬프트에 임베드한다. 마커(`<!-- ssot:conversion-rules:* -->`)는 추출용이므로 제거하지 말 것.
 
@@ -229,6 +246,11 @@ curl -X POST http://localhost:3000/api/render \
   --max-time 5 \
   -d @payload.json
 ```
+
+**single-paste 모드 — 듀얼 푸시 (Step 4 듀얼 결과와 페어)**
+- **푸시 1**: OFF 결과 페이로드, `appliedRules:false` → SPA 가 좌측 OFF 패널만 갱신
+- **푸시 2**: ON 결과 페이로드, `appliedRules:true` → SPA 가 우측 ON 패널만 갱신 (좌측 OFF 는 유지)
+- 두 푸시 모두 `source` 는 동일 원문 사용. 푸시 1 의 응답이 200 인지 확인 후 푸시 2 진행 (직렬). 한쪽 실패해도 다른 쪽은 계속.
 
 **푸시 실패 시(연결 거부 / 5xx / 타임아웃)**
 - 채팅에 `⚠ 웹앱 푸시 실패 (서버 미기동?). 변환·저장은 완료.` 한 줄 출력
