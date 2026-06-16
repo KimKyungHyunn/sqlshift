@@ -108,6 +108,16 @@ EXPLAIN 형식 판정 신호:
 Content-Type: `application/json`
 타임아웃: 5초
 
+**세션 분리** — 페이로드에 `sessionId` 를 추가하면 서버가 슬롯별로 결과를 분리 보관한다. 브라우저는 `?session=<id>` URL 로 해당 슬롯만 폴링. 형식: 영숫자 + `._-`, 최대 64자.
+
+**세션 ID 결정 절차 (강제)** — 푸시 직전 매 호출마다 아래 순서로 수행한다:
+
+1. `printenv SQLSHIFT_SESSION` 을 실행한다.
+2. 결과가 **비어 있지 않으면** → 그 값을 페이로드 `sessionId` 에 그대로 박는다.
+3. 결과가 **비어 있으면** → 페이로드에서 `sessionId` 필드를 **생략**한다. 서버가 `default` 슬롯으로 처리한다.
+
+> env 주입 권장 형태: `SQLSHIFT_SESSION=demo1 claude` (한 줄 prefix). `export ... && claude` 는 wrapper/alias 환경에서 env 가 자식에 전달 안 될 수 있다.
+
 **explain 페이로드**
 
 ```json
@@ -118,7 +128,8 @@ Content-Type: `application/json`
     "interpretation": "...",
     "issues": [],
     "suggestions": []
-  }
+  },
+  "sessionId": "<선택: 영숫자/._- 최대 64자>"
 }
 ```
 

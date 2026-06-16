@@ -207,6 +207,16 @@ single-paste 입력에 대해서는 룰 트리거 여부와 무관하게 **OFF �
 Content-Type: `application/json`
 타임아웃: 5초
 
+**세션 분리** — 페이로드에 `sessionId` 필드를 추가하면 서버가 슬롯별로 결과를 분리 보관하고, 브라우저는 `?session=<id>` URL 로 해당 슬롯만 폴링한다. 여러 터미널이 동시에 시연·검증할 때 각 브라우저가 자기 결과만 받도록 하려면 사용. 형식: 영숫자 + `._-`, 최대 64자.
+
+**세션 ID 결정 절차 (강제)** — 푸시 직전 매 호출마다 아래 순서로 수행한다:
+
+1. `printenv SQLSHIFT_SESSION` 을 실행한다.
+2. 결과가 **비어 있지 않으면** → 그 값을 페이로드 `sessionId` 에 그대로 박는다.
+3. 결과가 **비어 있으면** → 페이로드에서 `sessionId` 필드를 **생략**한다. 서버가 `default` 슬롯으로 처리한다.
+
+> env 주입 권장 형태: `SQLSHIFT_SESSION=demo1 claude` (한 줄 prefix). `export SQLSHIFT_SESSION=demo1 && claude` 는 wrapper/alias(`cld` 등) 환경에서 자식 프로세스로 env 가 전달 안 될 수 있다.
+
 **single 페이로드**
 ```json
 {
@@ -214,7 +224,8 @@ Content-Type: `application/json`
   "source": "<원본>",
   "type": "sql",
   "result": { "converted": "...", "mappings": [], "difficulty": "Easy", "warnings": [] },
-  "appliedRules": false
+  "appliedRules": false,
+  "sessionId": "<선택: 영숫자/._- 최대 64자>"
 }
 ```
 
@@ -232,12 +243,16 @@ Content-Type: `application/json`
       "status": "ok",
       "difficulty": "Medium",
       "warnings": [],
+      "source": "<해당 파일의 원본 코드>",
       "result": { "converted": "", "mappings": [], "difficulty": "Medium", "warnings": [] }
     }
   ],
   "appliedRules": false
 }
 ```
+
+> `files[i].source` 는 **필수**. SPA 비교 모달 좌측 Oracle(원본) 패널이 이 값으로 채워진다. 빠지면 좌측이 빈 화면으로 뜬다.
+> 실패(`status: "failed"`) 파일도 가능하면 원본을 그대로 실어 보낸다 — 사용자가 비교 모달에서 원본을 확인하고 손으로 고칠 수 있게.
 
 호출 예 (curl):
 ```bash
