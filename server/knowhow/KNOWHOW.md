@@ -57,6 +57,7 @@ ROWNUM <= N을 LIMIT N으로 바꾸되, 원본에 ORDER BY가 없으면 "어떤 
 **주의사항**
 Oracle ROWNUM은 정렬 전 행에 매겨지고 MySQL LIMIT도 ORDER BY 없으면 순서 미보장. 둘 다 비결정적이지만 실제 반환 행이 서로 달라 "같은 쿼리인데 결과가 다르다"는 혼란 발생.
 
+---
 
 ## 민감정보 컬럼(PHONE, JUMIN, EMAIL) 자동 마스킹
 
@@ -90,9 +91,9 @@ SELECT 절에서 `PHONE`, `MOBILE`, `HP`, `JUMIN`, `RRN`, `EMAIL`, `MAIL` 같은
 DDL/매퍼/타입 캐스팅에서 등장하는 `NUMBER` (정수 용도), `NUMBER(10)`, `NUMBER(19)` 등 자릿수만 있고 소수부가 없는 NUMBER. ID/카운트/플래그/외래키 컬럼이 주 대상.
 
 **변환 지침**
-사내 신규 표준은 모든 정수형을 `BIGINT` 로 통일한다(LLM 의 기본 선호인 `DECIMAL`/`INT` 는 사내에서 비표준). 자릿수 미지정 `NUMBER` 와 정수형 `NUMBER(p)` (p ≤ 19) 는 모두 `BIGINT` 로 바꾼다. `NUMBER(1)` 같은 플래그 용도라도 정수 컨벤션이면 `BIGINT`, 단 명백한 boolean 플래그면 `TINYINT(1)` 도 허용(주석으로 의미 명시). 소수부가 있는 `NUMBER(p,s)` 는 이 룰 대상 아님(기본 `DECIMAL(p,s)` 유지).
+사내 신규 표준은 모든 정수형을 `BIGINT` 로 통일한다(LLM 의 기본 선호인 `DECIMAL`/`INT` 는 사내에서 비표준). 자릿수 미지정 `NUMBER` 와 정수형 `NUMBER(p)` (p ≤ 18) 는 모두 `BIGINT` (signed, 최대 약 9.22×10¹⁸) 로 바꾼다. `NUMBER(19)` 는 signed BIGINT 상한(9,223,372,036,854,775,807)을 넘을 수 있으므로 음수값을 쓰지 않는 게 확실하면 `BIGINT UNSIGNED` (0 ~ 약 1.84×10¹⁹) 로, 음수가 필요하면 `DECIMAL(19,0)` 으로 변환한다. `NUMBER(p)` (p ≥ 20) 도 동일하게 `DECIMAL(p,0)` 유지. `NUMBER(1)` 같은 플래그 용도라도 정수 컨벤션이면 `BIGINT`, 단 명백한 boolean 플래그면 `TINYINT(1)` 도 허용(주석으로 의미 명시). 소수부가 있는 `NUMBER(p,s)` 는 이 룰 대상 아님(기본 `DECIMAL(p,s)` 유지).
 
 **주의사항**
-기존 테이블 정의가 `INT` 였던 컬럼과 조인하면 인덱스가 안 타거나 묵시 캐스팅이 발생할 수 있다. 변환 후 warning 에 "기존 테이블 타입과 일치 여부 점검 필요" 명시. 또한 ID 컬럼이 `AUTO_INCREMENT` 와 함께 쓰이면 `BIGINT AUTO_INCREMENT` 가 사내 표준이다.
+기존 테이블 정의가 `INT` 였던 컬럼과 조인하면 인덱스가 안 타거나 묵시 캐스팅이 발생할 수 있다. 변환 후 warning 에 "기존 테이블 타입과 일치 여부 점검 필요" 명시. 또한 ID 컬럼이 `AUTO_INCREMENT` 와 함께 쓰이면 `BIGINT AUTO_INCREMENT` 가 사내 표준이다. `BIGINT UNSIGNED` 를 사용할 경우 음수 리터럴이나 음수 결과식(예: `col - n`) 과의 비교/연산에 주의.
 
 ---

@@ -195,11 +195,16 @@ single-paste 입력에 대해서는 룰 트리거 여부와 무관하게 **OFF �
 | 모드 | 동작 |
 |---|---|
 | single-paste | 디스크 저장 안 함 |
-| single-file (`foo.sql`) | `foo.converted.sql` 로 변환 코드만 저장 (메타 X). `.xml` 이면 `foo.converted.xml` |
+| single-file (`<parent>/foo.sql`) | **`<parent>-converted/foo.sql`** 로 변환 코드만 저장 (메타 X, 파일명·확장자 그대로). `.xml` 도 동일 패턴 |
 | batch (`dir/`) | `dir-converted/` 디렉터리에 동일 구조로 변환 파일 저장 + `_review_report.md` 생성 (§C-리포트) |
 
+> 원본 폴더에 변환 산출물이 섞이지 않도록 single-file 도 batch 와 동일하게 `<parent>-converted/` 상위 sibling 디렉터리로 분리한다. `<parent>` 가 cwd(`.`) 면 `./converted/foo.sql` 로 대체.
+
 저장 시 경로 트래버설(`..`) 안전성 검사. 입력 폴더 바깥 쓰기 금지.
-**충돌 회피 (single-file / batch 공통):** 출력 경로가 이미 존재하면 덮어쓰지 말고 `foo.converted-2.sql`, `foo.converted-3.sql` 또는 `dir-converted-2/`, `dir-converted-3/` 식으로 숫자를 붙여 새 경로를 만든다 (최대 99 까지 시도, 그 이후엔 실패 처리).
+**충돌 회피**
+- single-file: 같은 이름 파일이 이미 `<parent>-converted/` 안에 있으면 `foo-2.sql`, `foo-3.sql` 식으로 파일명에 숫자 suffix
+- batch: 출력 디렉터리(`dir-converted/`)가 이미 존재하면 `dir-converted-2/`, `dir-converted-3/` 식으로 디렉터리에 숫자 suffix
+- 공통: 최대 99 까지 시도, 그 이후엔 실패 처리
 
 ### Step 6: 웹앱 푸시 — `POST /api/render`
 
@@ -256,7 +261,7 @@ Content-Type: `application/json`
 
 호출 예 (curl):
 ```bash
-curl -X POST http://localhost:3000/api/render \
+curl -sS -X POST http://localhost:3000/api/render \
   -H 'content-type: application/json' \
   --max-time 5 \
   -d @.sqlshift-cache/last_payload.json

@@ -6,7 +6,7 @@ Oracle SQL · MyBatis 매퍼(XML)를 Aurora MySQL 호환 문법으로 변환하�
 
 - Node.js ≥ 20, Express
 - 프런트: 정적 (Monaco Editor, Chart.js, JSZip — 모두 `node_modules` 에서 `/vendor/*` 로 서빙, CDN 미사용)
-- LLM 백엔드: `PROVIDER=code` (Claude Code CLI) 또는 `anthropic` (`ANTHROPIC_API_KEY`)
+- LLM 백엔드: `PROVIDER=code` (Claude Code CLI) 또는 `api` (`ANTHROPIC_API_KEY`)
 
 ## 실행
 
@@ -22,7 +22,7 @@ npm run dev        # --watch 재시작
 server/
   index.js           Express 부트스트랩
   routes/            convert, convertBatch, explain, skill
-  providers/         LLM 어댑터 (code / anthropic)
+  providers/         LLM 어댑터 (code / api)
   prompts/           변환·설명 프롬프트
   knowhow/KNOWHOW.md 사용자 노하우 베이스 (룰 ON 시 주입)
 public/              SPA (4 모드: single / batch / explain / knowhow)

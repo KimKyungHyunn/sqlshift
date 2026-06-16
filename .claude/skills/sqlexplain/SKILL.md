@@ -135,7 +135,7 @@ Content-Type: `application/json`
 
 호출 예 (curl):
 ```bash
-curl -X POST http://localhost:3000/api/render \
+curl -sS -X POST http://localhost:3000/api/render \
   -H 'content-type: application/json' \
   --max-time 5 \
   -d @.sqlshift-cache/last_payload.json
