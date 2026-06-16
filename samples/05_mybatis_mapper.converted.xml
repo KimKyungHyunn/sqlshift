@@ -1,7 +1,0 @@
-<select id="findEmps" parameterType="map" resultType="Emp">
-  SELECT IFNULL(e.name, '미정') AS name, NOW() AS reg_date
-    FROM employees e
-   WHERE 1=1
-  <if test="deptId != null"> AND e.dept_id = #{deptId} </if>
-  <if test="rowLimit != null"> LIMIT #{rowLimit} </if>
-</select>

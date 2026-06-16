@@ -1,0 +1,35 @@
+============================================================
+[케이스 2] 조인 + 집계 — temporary / filesort 동반
+------------------------------------------------------------
+시나리오:
+  '2026년 신규 가입자 중 주문 많은 TOP 20 명' 집계 쿼리.
+  users(85만 행) 풀스캔으로 시작 → orders 조인 → GROUP BY → ORDER BY.
+  배치 대시보드용으로 매 시간 돌리는데 1회 12초 가량 소요.
+
+기대 해석:
+  - 드라이빙 테이블 u 가 type=ALL (signup_dt 인덱스 미사용)
+    → `idx_users_signup_dt(signup_dt)` 추가로 range 스캔 전환
+  - Extra: Using temporary; Using filesort
+    → GROUP BY/ORDER BY 처리 시 임시 테이블 + 정렬 비용
+    → (signup_dt, user_id, name) 인덱스로 일부 흡수 가능 검토
+  - LIMIT 20 인데 정렬 후 자르므로 cnt 의 사전 인덱스화는 어려움
+    → 카운트 컬럼 비정규화(누적 컬럼) 또는 캐싱 레이어 고려
+  - 드라이빙을 orders 로 뒤집어 보는 시나리오(STRAIGHT_JOIN) 도 검증 대상
+============================================================
+
+mysql> EXPLAIN
+    -> SELECT u.user_id, u.name, COUNT(o.order_id) AS cnt
+    -> FROM users u화
+    -> JOIN orders o ON u.user_id = o.user_id
+    -> WHERE u.signup_dt >= '2026-01-01'
+    -> GROUP BY u.user_id, u.name
+    -> ORDER BY cnt DESC
+    -> LIMIT 20;
+
++----+-------------+-------+------+----------------+----------+---------+----------------+--------+----------+----------------------------------------------+
+| id | select_type | table | type | possible_keys  | key      | key_len | ref            | rows   | filtered | Extra                                        |
++----+-------------+-------+------+----------------+----------+---------+----------------+--------+----------+----------------------------------------------+
+|  1 | SIMPLE      | u     | ALL  | PRIMARY        | NULL     | NULL    | NULL           | 853120 |    33.33 | Using where; Using temporary; Using filesort |
+|  1 | SIMPLE      | o     | ref  | idx_orders_uid | idx_orders_uid | 8 | shop.u.user_id |     12 |   100.00 | Using index                                  |
++----+-------------+-------+------+----------------+----------+---------+----------------+--------+----------+----------------------------------------------+
+2 rows in set, 1 warning (0.00 sec)

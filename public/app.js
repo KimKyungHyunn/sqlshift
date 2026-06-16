@@ -1741,11 +1741,31 @@ if (knowhowCardsEl) {
 
 // ═══════════════════════════════════════════════════════════════
 // /api/render polling — 터미널의 Skill 푸시를 UI 가 자동 반영.
-// 2초 주기로 GET /api/render/latest 를 폴링. 204 면 패스, 새 receivedAt 만 처리.
+// 2초 주기로 GET /api/render/latest?session=… 를 폴링.
+// URL 의 ?session=… 으로 슬롯을 분리해 여러 터미널이 동시 시연 가능.
+// 미지정 시 'default' 슬롯 (기존 동작과 동일).
+// 204 면 패스, 새 receivedAt 만 처리.
 // ═══════════════════════════════════════════════════════════════
 
 const RENDER_POLL_MS = 2000;
-let lastRenderReceivedAt = null;
+// 슬롯별 마지막 receivedAt — 서버가 single 듀얼을 OFF/ON 서브슬롯으로 분리 저장하므로
+// SPA 도 슬롯별로 신선도를 추적해 각각 독립 반영한다.
+const RENDER_SLOTS = ['single:off', 'single:on', 'batch', 'explain'];
+const lastRenderReceivedAt = Object.fromEntries(RENDER_SLOTS.map((s) => [s, null]));
+
+const RENDER_SESSION_ID = (() => {
+  const raw = new URLSearchParams(window.location.search).get('session') || '';
+  const cleaned = raw.replace(/[^A-Za-z0-9._-]/g, '').slice(0, 64);
+  return cleaned || 'default';
+})();
+
+// 헤더 뱃지로 현재 세션을 표시 (여러 시연 창이 떠도 어떤 슬롯인지 한눈에).
+(function showSessionBadge() {
+  const badge = document.getElementById('sessionBadge');
+  if (!badge) return;
+  badge.textContent = `session: ${RENDER_SESSION_ID}`;
+  badge.title = `현재 폴링 슬롯 — URL 에 ?session=ID 로 변경 가능 (영숫자/._-, 최대 64자)`;
+})();
 
 function normalizeBatchFile(f) {
   // CLI 푸시(`file`, `result.*`) vs 업로드 라우트(`filename`, top-level) 양쪽 모두 수용.
@@ -1756,6 +1776,7 @@ function normalizeBatchFile(f) {
     difficulty: f.difficulty || r.difficulty,
     warnings: f.warnings || r.warnings || [],
     mappings: f.mappings || r.mappings || [],
+    source: f.source ?? '',
     converted: f.converted ?? r.converted ?? '',
     error: f.error,
   };
@@ -1802,6 +1823,12 @@ function applyBatchPayload(payload) {
     syncBatchPipeRule();
   }
   const files = Array.isArray(payload.files) ? payload.files.map(normalizeBatchFile) : [];
+  // Skill 푸시 경로: 비교 모달 좌측 원본 패널을 위해 lastUploadedSources 를 채운다.
+  // (SPA 자체 업로드 경로는 파일 읽을 때 채워두므로 여기서 덮어쓸 필요 없음.)
+  lastUploadedSources = Object.create(null);
+  for (const f of files) {
+    if (f.filename) lastUploadedSources[f.filename] = f.source || '';
+  }
   batchResults = {
     summary: payload.summary || { total: files.length, easy: 0, medium: 0, hard: 0, failed: 0 },
     files,
@@ -1833,16 +1860,21 @@ function applyExplainPayload(payload) {
 
 async function pollRenderLatest() {
   try {
-    const resp = await fetch('/api/render/latest', { cache: 'no-store' });
+    const resp = await fetch(`/api/render/latest?session=${encodeURIComponent(RENDER_SESSION_ID)}`, { cache: 'no-store' });
     if (resp.status === 204) return;
     if (!resp.ok) return;
     const data = await resp.json();
-    if (!data || !data.receivedAt || data.receivedAt === lastRenderReceivedAt) return;
-    lastRenderReceivedAt = data.receivedAt;
-    const payload = data.payload || {};
-    if (payload.mode === 'single') applySinglePayload(payload);
-    else if (payload.mode === 'batch') applyBatchPayload(payload);
-    else if (payload.mode === 'explain') applyExplainPayload(payload);
+    const slots = (data && data.slots) || {};
+    // OFF → ON 순서로 처리해, 같은 tick 에 둘 다 새거면 ON 적용 후 상태 메시지가 마지막에 남도록 한다.
+    for (const slot of RENDER_SLOTS) {
+      const entry = slots[slot];
+      if (!entry || !entry.receivedAt || entry.receivedAt === lastRenderReceivedAt[slot]) continue;
+      lastRenderReceivedAt[slot] = entry.receivedAt;
+      const payload = entry.payload || {};
+      if (payload.mode === 'single') applySinglePayload(payload);
+      else if (payload.mode === 'batch') applyBatchPayload(payload);
+      else if (payload.mode === 'explain') applyExplainPayload(payload);
+    }
   } catch {
     // 네트워크 일시 오류는 조용히 무시 (다음 tick 재시도)
   }

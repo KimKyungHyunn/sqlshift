@@ -138,8 +138,13 @@ Content-Type: `application/json`
 curl -X POST http://localhost:3000/api/render \
   -H 'content-type: application/json' \
   --max-time 5 \
-  -d @payload.json
+  -d @.sqlshift-cache/last_payload.json
 ```
+
+**임시 페이로드 파일 위치 — `.sqlshift-cache/last_payload.json` (프로젝트 루트 안)**
+- cwd 바깥(`/tmp/` 등)을 쓰면 Read/Write 권한 프롬프트가 시연 중 뜬다. cwd 내부면 무프롬프트.
+- `sqlshift` 와 동일 캐시 디렉터리를 공유 — 다음 푸시가 덮어쓰므로 정리 단계 불필요.
+- `.gitignore` 에 `.sqlshift-cache/` 가 추가돼 커밋 안 됨.
 
 **푸시 실패 시(연결 거부 / 5xx / 타임아웃)**
 - 채팅에 `⚠ 웹앱 푸시 실패 (서버 미기동?). 해석은 완료.` 한 줄 출력

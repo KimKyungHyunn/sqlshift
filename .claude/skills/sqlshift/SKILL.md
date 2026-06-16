@@ -259,8 +259,14 @@ Content-Type: `application/json`
 curl -X POST http://localhost:3000/api/render \
   -H 'content-type: application/json' \
   --max-time 5 \
-  -d @payload.json
+  -d @.sqlshift-cache/last_payload.json
 ```
+
+**임시 페이로드 파일 위치 — `.sqlshift-cache/last_payload.json` (프로젝트 루트 안)**
+- `/tmp/` 같은 cwd 바깥 경로를 쓰면 Claude Code 의 Read/Write 권한 프롬프트가 시연 중에 뜬다. cwd 내부면 무프롬프트.
+- 파일은 다음 푸시가 덮어쓰므로 별도 정리(`rm`) 불필요 — 정리 단계 자체를 없애 프롬프트 한 번 더 줄임.
+- `.gitignore` 에 `.sqlshift-cache/` 추가됨. 커밋되지 않음.
+- 단건 듀얼 푸시(OFF/ON) 의 경우 같은 파일에 OFF 결과를 덮어쓰고 푸시 → ON 결과로 덮어쓰고 푸시 (직렬). 파일 두 개 운용 안 함.
 
 **single-paste 모드 — 듀얼 푸시 (Step 4 듀얼 결과와 페어)**
 - **푸시 1**: OFF 결과 페이로드, `appliedRules:false` → SPA 가 좌측 OFF 패널만 갱신

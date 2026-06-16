@@ -173,6 +173,40 @@ PROVIDER=code npm run test:provider   # "1+1은?" 응답이 출력되면 정상
 
 ---
 
+## 여러 터미널 동시 시연 (멀티 세션)
+
+한 대의 노트북에서 여러 터미널이 각자 `/sqlshift` 를 호출하고, 각 결과를 **별개의 브라우저 창**에 띄우고 싶을 때 사용합니다. 서버는 `sessionId` 슬롯별로 마지막 결과를 분리 보관하고, 브라우저는 `?session=<id>` URL 로 해당 슬롯만 폴링합니다. 미지정 시 `default` 슬롯(기존 단일 세션 동작).
+
+**터미널 (Claude Code 띄울 때 env 주입)**
+
+```bash
+# ✅ 권장 — 한 줄 prefix. 이 형태는 환경 무관하게 자식 프로세스로 확실히 전달됨.
+SQLSHIFT_SESSION=demo1 claude
+
+# ⚠ 주의 — 아래는 일부 wrapper/alias(예: cld) 환경에서 env 가 자식까지 못 가는 경우가 있음.
+export SQLSHIFT_SESSION=demo1
+claude
+```
+
+스킬은 `SQLSHIFT_SESSION` 이 보이면 푸시 페이로드의 `sessionId` 에 자동으로 그 값을 채웁니다. 보이지 않으면 `default` 슬롯으로 갑니다.
+
+**브라우저**
+
+```
+http://localhost:3000/?session=demo1   # 터미널 1 결과만 표시
+http://localhost:3000/?session=demo2   # 터미널 2 결과만 표시
+http://localhost:3000/                  # default 슬롯 (env 미설정 호출과 페어)
+```
+
+상단 헤더에 `session: demo1` 뱃지로 현재 폴링 슬롯이 표시됩니다.
+
+**제약**
+
+- 형식: 영숫자 + `._-`, 최대 64자. 위반 시 서버가 400 으로 거부.
+- env 가 안 먹는 환경 (`printenv SQLSHIFT_SESSION` 이 빈 값) 이면 한 줄 prefix 형태로 다시 띄우거나, 페이로드에 `sessionId` 를 직접 지정하도록 스킬에 지시하면 됩니다.
+
+---
+
 ## API 엔드포인트
 
 | 메서드 | 경로 | 설명 |

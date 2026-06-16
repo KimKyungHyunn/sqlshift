@@ -7,32 +7,56 @@
 > 변환 프롬프트에 이 규칙들이 주입된다. 현재 등록된 규칙은 [다운로드] 버튼으로 이 파일째 내려받을 수 있다.
 
 ---
-
-## 종료일 sentinel(99991231) → NULL 정책
+## 문자열 결합(||) → CONCAT 시 NULL 처리 차이
 
 **대상 패턴**
-`END_DT = TO_DATE('99991231', 'YYYYMMDD')`, `END_DT < TO_DATE('99991231', ...)`, `NVL(END_DT, TO_DATE('99991231',...))` 등 종료일/만료일 컬럼에 `99991231` / `9999-12-31` / `99991231235959` 같은 먼-미래 sentinel 값을 사용하는 모든 곳. 컬럼 명에 `END_DT`, `EXPIRE_DT`, `VALID_TO`, `CLOSE_DT` 가 들어가면 거의 이 케이스.
+Oracle 문자열 결합 연산자 `||` 를 MySQL `CONCAT()` 으로 변환하는 모든 경우. 특히 결합 대상 컬럼에 NULL 이 들어갈 수 있는 경우.
 
 **변환 지침**
-사내 표준은 "끝나지 않음 = NULL" 이다. sentinel 값은 모두 NULL 로 환원하라. `END_DT = TO_DATE('99991231','YYYYMMDD')` 는 `END_DT IS NULL` 로, `END_DT >= SYSDATE` 는 `(END_DT IS NULL OR END_DT >= NOW())` 로, `NVL(END_DT, TO_DATE('99991231',...))` 는 그냥 `END_DT` 로 둔다. INSERT/UPDATE SET 절의 `99991231` 도 `NULL` 로 치환.
+`a || b` 를 `CONCAT(a, b)` 로 단순 변환하지 말고, NULL 가능성이 있으면 `CONCAT_WS('', a, b)` 또는 각 인자를 `IFNULL(a, '')` 로 감싸서 변환한다. Oracle은 NULL을 빈 문자열로 취급하지만 MySQL CONCAT은 인자 중 하나라도 NULL이면 전체가 NULL이 되기 때문.
 
 **주의사항**
-sentinel → NULL 전환은 운영 의미가 바뀌는 결정이다. 이미 DB 에 `9999-12-31` 행이 저장돼 있는 환경에서는 마이그레이션 스크립트로 일괄 NULL 치환이 선행돼야 쿼리 결과가 일치한다. 변환 시 반드시 `[사용자룰 N]` warning 으로 "DB 데이터도 NULL 표준에 맞춰져 있는지 확인 필요" 를 남길 것.
+Oracle: `'A' || NULL` → `'A'` (NULL 무시). MySQL: `CONCAT('A', NULL)` → `NULL` (전체 NULL). 이 차이로 화면에 값이 안 보이거나 데이터가 누락된 것처럼 보일 수 있음. 결합 컬럼에 NULL이 섞이는 테이블이면 반드시 IFNULL/CONCAT_WS 처리 확인할 것.
 
 ---
 
-## USE_YN 'Y' → soft-delete(deleted_at IS NULL)
+## 날짜 포맷 토큰 변환 (Oracle ↔ MySQL 형식 문자열)
 
 **대상 패턴**
-`WHERE USE_YN = 'Y'`, `AND USE_YN = 'Y'`, `USE_YN = 'N'` 같이 `USE_YN` (또는 `DEL_YN`, `ENABLE_YN`, `ACTIVE_YN`) 플래그로 사용/삭제 여부를 판단하는 모든 WHERE/AND 조건.
+TO_CHAR(date, 'YYYY-MM-DD'), TO_DATE(str, 'YYYYMMDD') 등 Oracle 날짜 포맷 마스크.
 
 **변환 지침**
-사내 신규 스키마는 `USE_YN` 컬럼을 폐기하고 `deleted_at TIMESTAMP NULL` 로 soft-delete 한다. 변환 시 조건도 함께 치환한다. `WHERE USE_YN = 'Y'` 는 `WHERE deleted_at IS NULL` 로, `AND USE_YN = 'N'` 은 `AND deleted_at IS NOT NULL` 로 바꾼다. SELECT 결과에 `USE_YN` 자체가 컬럼으로 노출되면 `CASE WHEN deleted_at IS NULL THEN 'Y' ELSE 'N' END AS USE_YN` 로 호환 별칭 유지.
+DATE_FORMAT/STR_TO_DATE로 바꿀 때 포맷 토큰을 MySQL 식으로 반드시 치환. Oracle 'YYYY'→MySQL '%Y', 'MM'→'%m', 'DD'→'%d', 'HH24'→'%H', 'MI'→'%i', 'SS'→'%s'. 토큰 안 바꾸고 그대로 두면 결과 문자열이 깨짐.
 
 **주의사항**
-이 변환은 컬럼 자체를 바꿔 끼우므로, 호출하는 애플리케이션 코드(파라미터 바인딩, 결과 매핑)도 함께 손봐야 한다. 마이그레이션 우선순위가 "쿼리만" 이라면 이 룰은 OFF 권장. ON 으로 변환 시 `[사용자룰 N]` warning 으로 "애플리케이션 측 USE_YN 참조도 같이 점검 필요" 명시.
+Oracle 'MM'(월)과 'MI'(분)를 MySQL이 구분 못 해 혼동하기 쉬움. 특히 'HH24:MI:SS'를 잘못 바꾸면 분 자리에 월이 출력됨. 변환 후 실제 출력값 샘플 확인 필수.
 
 ---
+
+## 빈 문자열과 NULL
+
+**대상 패턴**
+WHERE col IS NULL, col = '', NVL(col, ...) 등 빈 문자열/NULL 비교 로직.
+
+**변환 지침**
+Oracle은 ''를 NULL과 동일 취급하지만 MySQL은 ''와 NULL을 다르게 봄. 'col IS NULL' 조건을 옮길 때 빈 문자열도 잡아야 하면 (col IS NULL OR col = '')로 확장 검토.
+
+**주의사항**
+Oracle에서 빈 문자열로 INSERT된 값이 MySQL에선 ''로 저장돼 'IS NULL' 조건에 안 걸림. 마이그레이션 후 NULL 조건 쿼리가 누락 건을 놓칠 수 있음.
+
+---
+
+## ROWNUM → LIMIT 시 정렬 보장 차이
+
+**대상 패턴**
+WHERE ROWNUM <= N (ORDER BY 없이 상위 N건 선택).
+
+**변환 지침**
+ROWNUM <= N을 LIMIT N으로 바꾸되, 원본에 ORDER BY가 없으면 "어떤 N건이 나올지 비결정적"임을 경고. 특정 순서의 상위 N건이 필요하면 ORDER BY 추가 검토.
+
+**주의사항**
+Oracle ROWNUM은 정렬 전 행에 매겨지고 MySQL LIMIT도 ORDER BY 없으면 순서 미보장. 둘 다 비결정적이지만 실제 반환 행이 서로 달라 "같은 쿼리인데 결과가 다르다"는 혼란 발생.
+
 
 ## 민감정보 컬럼(PHONE, JUMIN, EMAIL) 자동 마스킹
 

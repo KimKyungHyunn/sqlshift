@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+============================================================
+[노하우 #6] 변환 파일 상단 표준 헤더 코멘트
+------------------------------------------------------------
+차별 포인트:
+  - 룰 OFF: 변환물에 헤더 없이 매퍼 본문만 출력.
+  - 룰 ON : MyBatis XML 은 <mapper> 시작 태그 바로 다음 줄에
+            <!-- [MIGRATED 2026 by SQLShift] Oracle to Aurora MySQL -->
+            SQL 파일은 첫 줄에
+            -- [MIGRATED 2026 by SQLShift] Oracle to Aurora MySQL
+            를 삽입. 원본에 이미 동일 헤더가 있으면 중복 삽입 금지.
+검증 방법: 변환된 XML 의 <mapper> 직후 줄에 MIGRATED 헤더가
+          정확히 한 번만 들어갔는지 확인. 매핑(mappings)에는
+          포함되지 않아야 함(원본에 대응 토막이 없으므로).
+============================================================
+-->
+
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+  "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.acme.shop.OrderMapper">
+
+  <select id="selectOrderSummary" parameterType="map" resultType="map">
+    SELECT
+        ORDER_ID,
+        ORDER_NO,
+        NVL(MEMO, '') AS MEMO,
+        TO_CHAR(ORDER_DT, 'YYYY-MM-DD') AS ORDER_YMD
+    FROM ORDERS
+    WHERE ORDER_DT &gt;= TO_DATE(#{fromYmd}, 'YYYYMMDD')
+      AND ROWNUM &lt;= 100
+  </select>
+
+</mapper>

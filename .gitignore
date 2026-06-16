@@ -20,3 +20,6 @@ dist/
 *-converted/
 _review_report.md
 .gstack/
+
+# sqlshift skill 푸시용 임시 페이로드 (cwd 내부로 두어 Read/Write 권한 프롬프트 회피)
+.sqlshift-cache/
