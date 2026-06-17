@@ -3,9 +3,9 @@ name: sqlshift
 description: >
   Oracle SQL · MyBatis 매퍼(XML)를 Aurora MySQL 호환 문법으로 변환한다.
   결과를 로컬 SQLShift 웹앱(localhost:3000/api/render)에 푸시해 시각화한다.
-  단건(채팅 붙여넣기/파일 경로)과 폴더 일괄을 지원하며,
-  사내 노하우 룰은 `--rules` 플래그 또는 "사내 룰 적용", "팀 컨벤션", "노하우 반영"
-  같은 자연어 표현으로 ON 한다.
+  단건(채팅 붙여넣기/파일 경로)과 폴더 일괄을 지원한다.
+  사내 노하우 룰은 single-paste(채팅 붙여넣기) 모드에서는 OFF/ON 듀얼로 좌·우 비교,
+  single-file·batch 모드에서는 항상 ON 으로 자동 적용된다 (별도 플래그·트리거어 없음).
   "/sqlshift", "Oracle 쿼리 MySQL로 변환", "Aurora로 바꿔줘",
   "MyBatis 매퍼 변환", "이 SQL 마이그레이션" 등의 변환 요청에서 반드시 트리거하라.
   EXPLAIN 해석은 별도 스킬 `sqlexplain` (슬래시 커맨드 `/sqlexplain`) 이 담당한다.
@@ -71,28 +71,33 @@ EXPLAIN 형식 판정 신호: `id|select_type|table|type|possible_keys|key|...` 
 | `.sql` 또는 `.xml` 파일 경로 | **single-file** |
 | 그 외(코드 블록/문자열) | **single-paste** |
 
-**batch 모드 파일 수 캡 (하드 리밋 20)**
-탐색 결과 변환 대상(`.sql` + `.xml`)이 **20개 초과**면 변환을 거부하고 다음 메시지를 채팅에 출력한 뒤 종료한다.
+**batch 모드 파일 수 캡 (하드 리밋 10)**
+탐색 결과 변환 대상(`.sql` + `.xml`)이 **10개 초과**면 변환을 거부하고 다음 메시지를 채팅에 출력한 뒤 종료한다.
 탐색 시 다음은 제외한다: `node_modules/`, `.git/`, 이미 존재하는 `*-converted/` 디렉터리, 그리고 **`*.converted.sql` / `*.converted.xml`** (이전 변환 산출물 재변환 방지).
 
 ```
-⚠ 폴더 안에 변환 대상이 N개입니다 (한도 20개).
+⚠ 폴더 안에 변환 대상이 N개입니다 (한도 10개).
    하위 디렉터리 단위로 나눠서 다시 호출해 주세요. 예: /sqlshift ./samples/mapper-a
 ```
 
-20 이하면 정상 진행. (이 한도는 데모 안정성·토큰 한계 대비 고정값으로, 임의 우회 금지.)
+10 이하면 정상 진행. (이 한도는 데모 안정성·토큰 한계 대비 고정값으로, 임의 우회 금지.)
 
 #### 2-B. `type` 판정
 
 - `.xml` 확장자 또는 본문에 `<select>`/`<insert>`/`<update>`/`<delete>`/`<mapper>` → `mybatis`
 - 그 외 → `sql`
 
-#### 2-C. 노하우 룰 (`--rules`) 활성 여부
+#### 2-C. 노하우 룰 활성 여부 (모드별 고정)
 
-기본 **OFF**. 아래 조건 중 하나면 **ON** 으로 간주:
+활성 여부는 모드에 따라 **자동으로** 정해진다. 별도 플래그·자연어 트리거어 없음.
 
-- 명시 플래그 `--rules`
-- 자연어: "사내 룰 적용", "팀 컨벤션", "우리 규칙", "노하우 반영", "skill.md 적용"
+| 모드 | 룰 적용 |
+|---|---|
+| **single-paste** | OFF · ON **둘 다** 생성 (시연용 듀얼 비교) |
+| **single-file** | **항상 ON** |
+| **batch** | **항상 ON** |
+
+> 단건 붙여넣기는 OFF/ON 화면 비교가 목적이라 듀얼 그대로. 그 외 모드는 사내 노하우가 디폴트 — 룰을 끄고 싶으면 SPA UI 의 룰 토글로 처리한다 (CLI 토글 없음).
 
 ---
 
@@ -109,11 +114,11 @@ EXPLAIN 형식 판정 신호: `id|select_type|table|type|possible_keys|key|...` 
 
 §B-스키마 의 JSON 객체를 생성한다. **변환 실행** 은 Claude(현재 대화의 모델) 자신이 직접 수행 — 별도 API/서버 호출 없음. (※ 변환 **규칙** 은 아래 SSOT 블록으로 SPA 변환 라우트와 공유한다.)
 
-**single-paste 모드 — OFF/ON 듀얼 변환 (시연용)**
-single-paste 입력에 대해서는 룰 트리거 여부와 무관하게 **OFF 결과·ON 결과 두 벌을 모두 생성**한다. 이는 SPA 좌·우 패널 동시 비교 시연(웹앱이 단건 모드에서 항상 두 패널을 가짐)을 위한 규칙으로, Step 6 에서 두 번 푸시한다.
-- OFF 결과: 룰 미주입. mapping `note` / `warnings` 에 `[사용자룰 N]` 마커 없음.
-- ON 결과: §Step 3 노하우 룰 주입. 적용된 항목에 `[사용자룰 N]` 마커 부착.
-- single-file / batch 모드는 듀얼이 아님 — 룰 트리거에 따라 OFF 또는 ON 한 벌만 생성한다 (디스크 산출물 의미가 달라지므로).
+**모드별 변환 규칙**
+- **single-paste**: **OFF 결과·ON 결과 두 벌을 모두 생성**한다 (SPA 좌·우 비교 시연용). Step 6 에서 두 번 푸시.
+  - OFF 결과: 룰 미주입. mapping `note` / `warnings` 에 `[사용자룰 N]` 마커 없음.
+  - ON 결과: §Step 3 노하우 룰 주입. 적용된 항목에 `[사용자룰 N]` 마커 부착.
+- **single-file / batch**: 듀얼 아님. **ON 결과 한 벌만** 생성한다 (모드별 고정, §Step 2-C).
 
 > 아래 §B-규칙·난이도·§B-스키마·§B-팔레트 블록은 **SSOT**다. 웹앱 변환 라우트(`/api/convert`)도 이 블록을 추출해 LLM 프롬프트에 임베드한다. 마커(`<!-- ssot:conversion-rules:* -->`)는 추출용이므로 제거하지 말 것.
 
@@ -330,7 +335,7 @@ curl -sS -X POST http://localhost:3000/api/render \
 | 요청 유형 | 처리 |
 |---|---|
 | "다시 변환" / "재변환" | 동일 입력으로 Phase A부터 재실행 |
-| "룰 켜고/끄고 다시" | 룰 토글 후 Step 4부터 재실행. 동일 source/path 재사용 |
+| "룰 끄고 비교하고 싶어" | single-file/batch 는 CLI 에서 룰 OFF 불가 — SPA UI 의 룰 토글로 안내. single-paste 는 어차피 OFF/ON 동시 생성. |
 | "이 부분만 다르게" | 해당 mapping/구문을 사용자 지시대로 수정한 결과를 만들고 Phase C 재수행 |
 | "다른 파일도" / "이 폴더도" | 새 입력으로 Phase A부터 신규 실행 (이전 결과 유지) |
 | 단순 질문 ("왜 이렇게 바뀜?") | 변환 재실행 없이 텍스트로만 답변 |
@@ -341,40 +346,33 @@ curl -sS -X POST http://localhost:3000/api/render \
 
 ## 사용 예시
 
-### 예 1. 단건 붙여넣기
+### 예 1. 단건 붙여넣기 (OFF/ON 듀얼 자동)
 ```
 /sqlshift
 SELECT NVL(name, '미정') AS name, SYSDATE AS now
   FROM employees
  WHERE ROWNUM <= 10;
 ```
-→ Claude가 변환 → 채팅에 결과 + 웹앱 단건 패널에 좌·우 하이라이트.
+→ OFF·ON 두 벌 모두 생성 → 채팅에 결과 요약 + 웹앱 단건 패널 좌(OFF)·우(ON) 동시 하이라이트.
 
-### 예 2. 파일 입력 + 노하우 룰
+### 예 2. 파일 입력 (룰 항상 ON)
 ```
-/sqlshift --rules ./samples/05_mybatis_mapper.xml
+/sqlshift ./samples/05_mybatis_mapper.xml
 ```
-→ `server/knowhow/KNOWHOW.md` 룰 주입 → `./samples/05_mybatis_mapper.converted.xml` 저장 → 웹앱 푸시 → 변환 노트에 `[사용자룰 N]` 마커.
+→ `server/knowhow/KNOWHOW.md` 룰 자동 주입 → `./samples-converted/05_mybatis_mapper.xml` 저장 → 웹앱 푸시 → 변환 노트에 `[사용자룰 N]` 마커.
 
-### 예 3. 폴더 일괄
+### 예 3. 폴더 일괄 (룰 항상 ON)
 ```
 /sqlshift ./samples
 ```
-→ `./samples-converted/` 생성, 각 `.sql`/`.xml` 변환·저장, `_review_report.md` 작성 → 웹앱 폴더 모드 패널에 요약 + 파일 목록 푸시.
-
-### 예 4. 자연어 + 룰
-```
-이 Oracle 쿼리 우리 팀 컨벤션 적용해서 MySQL로 바꿔줘
-SELECT a || b FROM t WHERE col1 = '' AND ROWNUM < 5;
-```
-→ `--rules` ON으로 간주. NULL 처리·빈 문자열 차이·ROWNUM 항목에 사내 룰 노트가 붙는다.
+→ `./samples-converted/` 생성, 각 `.sql`/`.xml` 변환·저장 (룰 ON), `_review_report.md` 작성 (헤더에 `노하우 룰 주입: ON`) → 웹앱 폴더 모드 패널에 요약 + 파일 목록 푸시.
 
 ---
 
 ## 안전 가이드
 
 - 디스크 저장 시 경로 트래버설(`..`) 검사. 입력 폴더 바깥 쓰기 금지.
-- `--rules` 사용 시 `server/knowhow/KNOWHOW.md` 외 다른 파일을 임의로 읽지 않는다.
+- 노하우 룰 주입 시 `server/knowhow/KNOWHOW.md` 외 다른 파일을 임의로 읽지 않는다.
 - `ANTHROPIC_API_KEY` 등 비밀값은 채팅·디스크·웹앱 페이로드 어디에도 포함하지 않는다.
 - `node_modules`, `.git`, 그리고 이미 `*-converted/` 가 있는 디렉터리는 batch 탐색에서 제외. 이전 변환 산출물(`*.converted.sql`, `*.converted.xml`)도 재변환 대상에서 제외.
 
