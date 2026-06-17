@@ -5,7 +5,7 @@
 > 각 규칙은 변환 시점에 프롬프트로 주입되어, 사내 데이터·운영 정책에 맞는 변환을 유도한다.
 
 ---
-## 문자열 결합(||) → CONCAT 시 NULL 처리 차이
+## 1. [개별] 문자열 결합(||) → CONCAT 시 NULL 처리 차이
 
 **대상 패턴**
 Oracle 문자열 결합 연산자 `||` 를 MySQL `CONCAT()` 으로 변환하는 모든 경우. 특히 결합 대상 컬럼에 NULL 이 들어갈 수 있는 경우.
@@ -18,7 +18,7 @@ Oracle: `'A' || NULL` → `'A'` (NULL 무시). MySQL: `CONCAT('A', NULL)` → `N
 
 ---
 
-## 날짜 포맷 토큰 변환 (Oracle ↔ MySQL 형식 문자열)
+## 2. [개별] 날짜 포맷 토큰 변환 (Oracle ↔ MySQL 형식 문자열)
 
 **대상 패턴**
 TO_CHAR(date, 'YYYY-MM-DD'), TO_DATE(str, 'YYYYMMDD') 등 Oracle 날짜 포맷 마스크.
@@ -31,7 +31,7 @@ Oracle 'MM'(월)과 'MI'(분)를 MySQL이 구분 못 해 혼동하기 쉬움. �
 
 ---
 
-## 빈 문자열과 NULL
+## 3. [개별] 빈 문자열과 NULL
 
 **대상 패턴**
 WHERE col IS NULL, col = '', NVL(col, ...) 등 빈 문자열/NULL 비교 로직.
@@ -44,7 +44,7 @@ Oracle에서 빈 문자열로 INSERT된 값이 MySQL에선 ''로 저장돼 'IS N
 
 ---
 
-## ROWNUM → LIMIT 시 정렬 보장 차이
+## 4. [개별] ROWNUM → LIMIT 시 정렬 보장 차이
 
 **대상 패턴**
 WHERE ROWNUM <= N (ORDER BY 없이 상위 N건 선택).
@@ -57,7 +57,7 @@ Oracle ROWNUM은 정렬 전 행에 매겨지고 MySQL LIMIT도 ORDER BY 없으�
 
 ---
 
-## 민감정보 컬럼(PHONE, JUMIN, EMAIL) 자동 마스킹
+## 5. [개별] 민감정보 컬럼(PHONE, JUMIN, EMAIL) 자동 마스킹
 
 **대상 패턴**
 SELECT 절에서 `PHONE`, `MOBILE`, `HP`, `JUMIN`, `RRN`, `EMAIL`, `MAIL` 같은 개인정보 컬럼을 별도 가공 없이 그대로 노출하는 경우. 단, 마스킹 함수(`fn_mask_*`)로 이미 감싸진 경우는 제외.
@@ -70,7 +70,7 @@ SELECT 절에서 `PHONE`, `MOBILE`, `HP`, `JUMIN`, `RRN`, `EMAIL`, `MAIL` 같은
 
 ---
 
-## 변환 파일 상단 표준 헤더 코멘트
+## 6. [공통] 변환 파일 상단 표준 헤더 코멘트
 
 **대상 패턴**
 변환되는 모든 SQL 파일·MyBatis 매퍼 XML 의 최상단(혹은 `<mapper>` 태그 직후).
@@ -83,7 +83,7 @@ SELECT 절에서 `PHONE`, `MOBILE`, `HP`, `JUMIN`, `RRN`, `EMAIL`, `MAIL` 같은
 
 ---
 
-## 정수형 표준: NUMBER → BIGINT 고정
+## 7. [개별] 정수형 표준: NUMBER → BIGINT 고정
 
 **대상 패턴**
 DDL/매퍼/타입 캐스팅에서 등장하는 `NUMBER` (정수 용도), `NUMBER(10)`, `NUMBER(19)` 등 자릿수만 있고 소수부가 없는 NUMBER. ID/카운트/플래그/외래키 컬럼이 주 대상.

@@ -1,0 +1,18 @@
+-- 케이스 A) SET 서브쿼리에서 자기 자신 참조
+UPDATE SRVC_GRP T1
+SET UPR_SEQ = (
+    SELECT MAX(SEQ) + 1
+    FROM SRVC_GRP
+    WHERE SRVC_GRP_ID = T1.SRVC_GRP_ID
+)
+WHERE USE_YN = 'Y';
+
+-- 케이스 B) WHERE 서브쿼리에서 갱신 대상 테이블을 다시 INNER JOIN (IN 사용)
+UPDATE EQP_INFO
+SET MNG_YN = 'N'
+WHERE EQP_ID IN (
+    SELECT E.EQP_ID
+    FROM EQP_GRP G
+             INNER JOIN EQP_INFO E ON E.EQP_ID = G.EQP_ID
+    WHERE G.GRP_CD = 'OLD'
+);
