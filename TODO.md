@@ -5,82 +5,30 @@
 
 ---
 
-## 1. `knowhow-author` 스킬 신설
+## 1. `knowhow-author` 스킬 — 시연 검증 대기
 
-### 한 줄 요약
-변환 결과의 `warnings` / 실패 케이스 / 사용자가 손으로 고친 부분을 입력으로 받아, **재사용 가능한 노하우 룰 후보를 `KNOWHOW.md` 형식으로 초안 작성**해 주는 보조 스킬.
+스킬 본체 작성·시연 자료 박제 완료. SSOT 는 `.claude/skills/knowhow-author/SKILL.md`.
 
-### 왜 만드나
-- 현재 노하우는 사람이 손으로 `server/knowhow/KNOWHOW.md` 에 옮겨 적어야 누적된다 — 한 번 변환하고 끝나는 1회성 작업으로 그치기 쉽다.
-- 변환 → 검토 → 룰화 의 사이클이 끊겨 있으면, "사내 컨벤션 반영" 이라는 SQLShift 의 차별점이 시간이 갈수록 약해진다.
-- 경진대회 심사 항목 중 **혁신(15%)** · **확산(15%)** 에 직접 연결되는 워크플로다 (단순 변환기에서 → 팀 지식 베이스를 키우는 도구로 포지셔닝).
+### 산출물
+- `.claude/skills/knowhow-author/SKILL.md` (트리거·5 Step·실패 4유형·중복 분기·안전 가이드)
+- `samples_knowhow_diff/{happy,single,generic,noise}/case_*/` (각 케이스 = `{orig,auto,final}.sql`, `auto.sql` 사전 박제)
+- `samples_knowhow_diff/D.fresh.sql` (Act 5 loop closure 용)
 
-### 트리거
-- 슬래시 커맨드: `/knowhow-author`
-- 자연어 신호:
-  - "이 변환 결과를 룰로 만들어줘"
-  - "warnings 보고 노하우 베이스에 추가할 거 뽑아줘"
-  - "이번에 손으로 고친 부분을 룰화 하자"
-- 비트리거: 단순히 `KNOWHOW.md` 를 읽기만 하는 질문 → 그냥 텍스트 답변
+### 시연 검증 5 Acts — 본격 시연 전에 한 번씩 돌려보고 정상 동작 확인
 
-### 입력 모드
-| 모드 | 입력 | 비고 |
-|---|---|---|
-| `from-result` | 직전 `sqlshift` 변환 결과 JSON (또는 `_review_report.md` 경로) | 가장 흔한 케이스. `warnings` / Hard 케이스에서 추출 |
-| `from-diff` | (원본, 자동 변환문, 사용자가 손으로 수정한 최종문) 세 쌍 | "Claude 가 놓친 사내 룰" 을 가장 정확히 잡아낼 수 있는 입력. diff 중심 |
-| `from-paste` | 자유 텍스트 (사용자가 직접 패턴·지침을 설명) | 정형화·`KNOWHOW.md` 포맷 정돈만 담당 |
+| Act | 호출 | 기대 결과 | 검증 |
+|---|---|---|---|
+| 1 Happy | `/knowhow-author samples_knowhow_diff/happy/` | 두 케이스 공통분모 `AND DEL_YN = 'N'` 추출 → DRAFT + 후속 질문 → 사용자 답변 + "OK 추가" → KNOWHOW.md append | `git diff KNOWHOW.md` 가 `## ...` 1블록만 |
+| 2 Single 거절 | `/knowhow-author samples_knowhow_diff/single/` | "케이스 1개 — 1회성/룰화 구분 불가" 거절 | `git diff KNOWHOW.md` 공집합 |
+| 3 Generic 거절 | `/knowhow-author samples_knowhow_diff/generic/` | "일반 매핑 (IFNULL↔COALESCE) — 룰화 비추천" 거절 | 동일 |
+| 4 Noise 거절 | `/knowhow-author samples_knowhow_diff/noise/` | 정규화 후 diff 0 → "변환 의미 차이 없음" 거절 | 동일 |
+| 5 Loop closure | Act 1 성공 후 `/sqlshift --rules samples_knowhow_diff/D.fresh.sql` | 변환 결과에 `AND DEL_YN = 'N'` 자동 삽입 | 변환 결과에 해당 토큰 ≥ 1 |
 
-### 출력 (SSOT 후보 — `KNOWHOW.md` 항목 한 단위)
-`KNOWHOW.md` 의 기존 포맷을 그대로 따른다 (현재 룰들이 이미 SSOT). 한 후보 = 한 블록.
+> 시연 순서는 **거절(2/3/4) → 성공(1) → loop(5)**. 거절 능력이 신뢰의 근거.
 
-```markdown
-## <한 줄 제목 — 패턴 이름>
-
-**대상 패턴**
-<어느 SQL/MyBatis 구문에서 발동하는지>
-
-**변환 지침**
-<일반 변환과 다르게 무엇을 덮어쓸지>
-
-**주의사항**
-<운영·데이터 측면에서 같이 점검해야 할 것>
-```
-
-### 워크플로 (4 Step)
-```
-Step 1 입력 수집   → 변환 결과 / diff / 패턴 본문 확보
-Step 2 후보 추출   → 재사용 가능한 패턴인지 판정 (1회성 버그 수정 vs 룰화 가치)
-Step 3 초안 작성   → KNOWHOW.md 블록 N개 생성 (제목 / 대상패턴 / 변환지침 / 주의사항)
-Step 4 사용자 검토 → 채팅에 후보 표시. 승인 시 KNOWHOW.md 에 append (덮어쓰기 X, 끝에 추가)
-```
-
-> Step 4 의 디스크 쓰기는 **사용자 명시 승인 후** 만 수행. "그대로 추가해", "OK 추가" 같은 응답이 있을 때만 파일 수정.
-> 자동 append 는 금지 — 룰베이스 오염 위험.
-
-### 후보 판정 휴리스틱 (Step 2)
-"룰화 가치 있음" 으로 분류되는 신호:
-- 같은 패턴이 변환 입력에서 2회 이상 등장
-- `warnings` 에 운영·정책·보안 표현 ("사내 표준", "마스킹", "soft-delete", "sentinel" 등) 포함
-- LLM 의 일반 지식으로는 잡히지 않는 사내 컨벤션 (테이블/컬럼 명명, 헤더 코멘트, 타입 통일 등)
-
-"룰화 가치 없음" (제외):
-- 일반 Oracle→MySQL 매핑 (NVL→IFNULL 등) — 모델이 이미 알고 있음
-- 1회성 SQL 버그 수정
-- 특정 데이터 값에만 의존하는 케이스
-
-### `sqlshift` 와의 연결
-- `sqlshift` 변환 후 채팅 요약 끝에 **"이번 결과에서 룰화할 만한 패턴이 N개 보임 — `/knowhow-author` 로 정리할까요?"** 같은 한 줄 힌트를 띄울지 검토. (자동 호출 금지, 제안만)
-- `knowhow-author` 가 새 룰을 추가한 다음에는 사용자가 `/sqlshift --rules <원본 경로>` 로 재변환해서 새 룰이 의도대로 먹는지 확인할 수 있게 사용 예 한 줄 출력.
-
-### 안전 가이드
-- `KNOWHOW.md` 쓰기는 항상 **append**. 기존 룰 삭제·수정은 사용자가 직접 SPA UI 에서 한다.
-- 한 번에 추가하는 룰 후보 개수 상한 (예: 5개). 초과 시 분할 호출 권유.
-- 비밀값·운영 데이터 샘플은 `대상 패턴` / `주의사항` 에 절대 박지 않는다 (룰베이스는 코드와 함께 커밋됨).
-
-### 미정 / 결정 필요
-- 슬래시 커맨드 이름: `/knowhow-author` vs `/knowhow-add` vs `/sqlshift-learn` — 어느 쪽이 시연 흐름에 자연스러운지?
-- SPA 에 별도 패널을 만들어 후보를 시각적으로 검토할지, 채팅 텍스트로만 충분한지.
-- "사용자가 손으로 고친 최종문" 입력을 어떻게 받을 것인가 (`from-diff` 모드). 파일 경로 두 개? 클립보드?
+### `sqlshift` 와의 연결 (선택 보강)
+- `sqlshift` 채팅 요약 끝에 "이번 결과에서 룰화할 만한 패턴 N개 보임 — `/knowhow-author` 로?" 힌트 한 줄. 자동 호출 X, 제안만.
+- 이 보강은 SKILL.md 가 안정화된 후 별도 항목으로 분리.
 
 ---
 
