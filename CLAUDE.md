@@ -34,7 +34,7 @@ samples/             데모 입력 (.sql, .xml)
 
 - **매핑은 텍스트 기반** (`srcText`/`dstText`). 문자 오프셋 사용 금지 — 프런트가 `indexOf` 로 위치 계산.
 - **하이라이트 팔레트는 고정 8색.** mapping `id` 를 8로 나눈 나머지로 선택. 임의 hex 생성 금지. (팔레트 정의: `.claude/skills/sqlshift/SKILL.md` §B-팔레트)
-- **batch 모드 하드 캡 20파일.** 초과 시 거부. `*.converted.{sql,xml}` / `*-converted/` / `node_modules` / `.git` 은 탐색 제외.
+- **batch 모드 하드 캡 10파일.** 초과 시 거부. `*.converted.{sql,xml}` / `*-converted/` / `node_modules` / `.git` 은 탐색 제외.
 - **출력 경로 충돌**: 덮어쓰지 말고 `-2`, `-3` … 숫자 suffix.
 - **에러 응답은 항상 JSON** (`{ error: "..." }`).
 - **응답 언어 한국어**.
