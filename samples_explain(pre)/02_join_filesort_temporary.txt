@@ -19,7 +19,7 @@
 
 mysql> EXPLAIN
     -> SELECT u.user_id, u.name, COUNT(o.order_id) AS cnt
-    -> FROM users u화
+    -> FROM users u
     -> JOIN orders o ON u.user_id = o.user_id
     -> WHERE u.signup_dt >= '2026-01-01'
     -> GROUP BY u.user_id, u.name
